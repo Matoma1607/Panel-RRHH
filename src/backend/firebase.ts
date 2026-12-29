@@ -1,8 +1,11 @@
 import {
+  EmailAuthProvider,
   onIdTokenChanged,
+  reauthenticateWithCredential,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
+  updatePassword,
 } from 'firebase/auth';
 import {
   arrayUnion,
@@ -103,6 +106,17 @@ export const backend: Backend = {
       if ((error as { code?: string })?.code === 'auth/user-not-found') return;
       throw loginError(error, 'No se pudo enviar el correo. Revisá la dirección.');
     }
+  },
+
+  async changePassword(current, next) {
+    const user = auth.currentUser;
+    if (!user?.email) throw new UserError('Volvé a ingresar y probá de nuevo.');
+    try {
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, current));
+    } catch (error) {
+      throw loginError(error, 'La contraseña actual no es correcta.');
+    }
+    await updatePassword(user, next);
   },
 
   logout: () => signOut(auth),

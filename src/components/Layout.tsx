@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bell, Cake, FileText, LogOut, Newspaper, Search, Settings, Trash2, User, X } from 'lucide-react';
+import { Bell, Cake, FileText, KeyRound, LogOut, Newspaper, Search, Settings, Trash2, User, X } from 'lucide-react';
 import type { Session } from '../backend/types';
 import type { HRData } from '../hooks/useHRData';
 import { askNoticePermission, noticePermission } from '../services/deviceNotifications';
@@ -25,6 +25,7 @@ interface Props {
   onSearch: (text: string) => void;
   userName: string;
   onEditName: () => void;
+  onChangePassword?: () => void;
   onLogout: () => void;
   children: ReactNode;
 }
@@ -130,7 +131,7 @@ function Notifications({ data, isAdmin, onOpenItem }: { data: HRData; isAdmin: b
   );
 }
 
-function Account({ place, userName, onEditName, onLogout }: { place: string } & Pick<Props, 'userName' | 'onEditName' | 'onLogout'>) {
+function Account({ place, userName, onEditName, onChangePassword, onLogout }: { place: string } & Pick<Props, 'userName' | 'onEditName' | 'onChangePassword' | 'onLogout'>) {
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
   const item = 'flex min-h-11 w-full items-center gap-2.5 px-4 text-left text-sm hover:bg-canvas';
@@ -154,6 +155,11 @@ function Account({ place, userName, onEditName, onLogout }: { place: string } & 
           <button type="button" className={item} onClick={() => (setOpen(false), onEditName())}>
             <User className="size-4" /> {userName ? 'Cambiar mi nombre' : 'Cargar mi nombre'}
           </button>
+          {onChangePassword && (
+            <button type="button" className={item} onClick={() => (setOpen(false), onChangePassword())}>
+              <KeyRound className="size-4" /> Cambiar contraseña
+            </button>
+          )}
           <button type="button" className={item} onClick={onLogout}>
             <LogOut className="size-4" /> Cerrar sesión
           </button>
@@ -163,7 +169,7 @@ function Account({ place, userName, onEditName, onLogout }: { place: string } & 
   );
 }
 
-export function Layout({ session, data, tab, onTab, onOpenItem, search, onSearch, userName, onEditName, onLogout, children }: Props) {
+export function Layout({ session, data, tab, onTab, onOpenItem, search, onSearch, userName, onEditName, onChangePassword, onLogout, children }: Props) {
   const isAdmin = session.role === 'admin';
   const place = session.role === 'admin' ? 'Recursos Humanos' : session.branch;
   const tabs = TABS.filter((t) => t.id !== 'admin' || isAdmin);
@@ -216,7 +222,7 @@ export function Layout({ session, data, tab, onTab, onOpenItem, search, onSearch
           </div>
           <div className="ml-auto flex items-center gap-1.5">
             <Notifications data={data} isAdmin={isAdmin} onOpenItem={onOpenItem} />
-            <Account place={place} userName={userName} onEditName={onEditName} onLogout={onLogout} />
+            <Account place={place} userName={userName} onEditName={onEditName} onChangePassword={onChangePassword} onLogout={onLogout} />
           </div>
         </div>
       </header>

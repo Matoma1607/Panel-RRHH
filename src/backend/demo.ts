@@ -85,6 +85,11 @@ export const backend: Backend = {
     enter({ role: 'admin', email });
   },
   sendPasswordReset: () => wait(),
+  async changePassword(current, next) {
+    await wait();
+    if (current !== DEMO.password) throw new UserError('La contraseña actual no es correcta.');
+    DEMO.password = next;
+  },
   async logout() {
     enter(null);
   },

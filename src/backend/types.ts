@@ -27,6 +27,7 @@ export interface Backend {
   loginBranch(branch: BranchName, code: string): Promise<void>;
   loginAdmin(email: string, password: string): Promise<void>;
   sendPasswordReset(email: string): Promise<void>;
+  changePassword(current: string, next: string): Promise<void>;
   logout(): Promise<void>;
 
   subscribe<K extends CollectionName>(

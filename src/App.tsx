@@ -10,6 +10,7 @@ import { LoginScreen } from './components/LoginScreen';
 import { AnnouncementEditorModal } from './components/modals/AnnouncementEditorModal';
 import { CelebrationEditorModal } from './components/modals/CelebrationEditorModal';
 import { DocumentEditorModal } from './components/modals/DocumentEditorModal';
+import { PasswordModal } from './components/modals/PasswordModal';
 import { UserProfileModal } from './components/modals/UserProfileModal';
 import { RightRail } from './components/RightRail';
 import { Button, Dialog, Toast, type ToastData } from './components/ui';
@@ -81,6 +82,7 @@ function Portal({ session }: { session: Session }) {
   const [search, setSearch] = useState('');
   const [userName, setUserName] = useState(readName);
   const [nameOpen, setNameOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [announcement, setAnnouncement] = useState<Editing<Announcement>>(null);
   const [doc, setDoc] = useState<Editing<DocumentItem>>(null);
   const [celebration, setCelebration] = useState<Editing<CelebrationItem>>(null);
@@ -122,6 +124,7 @@ function Portal({ session }: { session: Session }) {
         }}
         userName={userName}
         onEditName={() => setNameOpen(true)}
+        onChangePassword={isAdmin ? () => setPasswordOpen(true) : undefined}
         onLogout={() => void backend.logout()}
       >
         <div className={place.tab === 'feed' ? 'grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]' : ''}>
@@ -227,6 +230,9 @@ function Portal({ session }: { session: Session }) {
       />
       {nameOpen && <UserProfileModal currentName={userName} onClose={() => setNameOpen(false)} onSaveName={saveName} />}
 
+      {passwordOpen && session.role === 'admin' && (
+        <PasswordModal email={session.email} onClose={() => setPasswordOpen(false)} onChanged={() => notify('Contraseña actualizada')} />
+      )}
       {deleting && (
         <Dialog title={`¿Eliminar “${deleting.title}”?`} onClose={() => setDeleting(null)}>
           <p className="text-sm text-slate-600">Deja de verse en todas las sucursales y no se puede recuperar.</p>
