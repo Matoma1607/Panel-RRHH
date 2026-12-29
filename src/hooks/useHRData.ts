@@ -210,6 +210,18 @@ export function useHRData(session: Session, notify: (text: string, kind?: 'ok' |
         async () => {
           if (data.id) {
             await backend.save('announcements', { ...data, id: data.id });
+            // El aviso acompaña los cambios de título, texto y sucursal.
+            const related = (rawNotifications.items ?? []).filter((n) => n.itemId === data.id);
+            await Promise.all(
+              related.map((n) =>
+                backend.save('notifications', {
+                  id: n.id,
+                  title: data.title ?? n.title,
+                  message: data.content?.slice(0, 120) ?? n.message,
+                  targetBranch: data.targetBranch ?? n.targetBranch,
+                })
+              )
+            );
             return;
           }
           const createdAt = Date.now();

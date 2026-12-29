@@ -15,7 +15,7 @@ React 19, TypeScript, Vite y Tailwind 4. Los datos están en Firebase (Firestore
 El orden importa. Hacelo en un momento de poco uso.
 
 1. **Copia de seguridad.** Bajá los documentos importantes del portal actual.
-2. **Activar el ingreso.** En la consola de Firebase, Authentication > Sign-in method: activá **Correo electrónico/contraseña** y desactivá **Anónimo**. En Authentication > Settings, desactivá la creación de cuentas por parte de usuarios.
+2. **Activar el ingreso.** En la consola de Firebase, Authentication > Método de acceso, tiene que estar habilitado **Correo electrónico/contraseña**. El proyecto de Firebase se llama `botfinanzas` y puede tener otras aplicaciones: no desactives Google ni la creación de cuentas sin revisar quién los usa. Una cuenta creada por fuera del script no tiene permisos en el portal.
 3. **Bajar la clave.** Configuración del proyecto > Cuentas de servicio > Generar nueva clave privada. Guardala fuera de esta carpeta.
 4. **Crear los accesos:**
    ```bash
