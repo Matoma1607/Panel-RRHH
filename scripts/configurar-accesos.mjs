@@ -61,7 +61,9 @@ async function account(email, claims, length, rotate = false) {
   return password;
 }
 
+const file = 'codigos-sucursales.txt';
 const lines = [];
+const saveCodes = () => writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600 });
 
 if (values.rotar) {
   const branch = BRANCHES.find((b) => slug(b) === values.rotar);
@@ -80,6 +82,9 @@ if (values.rotar) {
     lines.push(`${branch}: ${code ?? '(ya existía, conserva su código)'}`);
   }
 
+  // Se guardan antes de tocar los datos, para no perderlos si algo falla después.
+  saveCodes();
+
   // Las reglas nuevas exigen saber a qué sucursal apunta cada elemento. Solo completa lo que falta.
   for (const name of ['announcements', 'documents', 'notifications']) {
     const snap = await db.collection(name).get();
@@ -94,6 +99,5 @@ if (values.rotar) {
   }
 }
 
-const file = 'codigos-sucursales.txt';
-writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600 });
+saveCodes();
 console.log(`\nListo. Los accesos quedaron en ${file}. Guardalos en un lugar seguro y borrá ese archivo.`);

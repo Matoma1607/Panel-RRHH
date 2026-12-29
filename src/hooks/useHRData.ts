@@ -16,6 +16,9 @@ import { readStore, writeStore } from '../utils/storage';
 
 const KEYS = { likes: 'solmar_likes', read: 'solmar_read', hidden: 'solmar_hidden', birthday: 'solmar_birthday_day' };
 
+/** Los avisos viejos no se muestran: en un dispositivo nuevo aparecerían todos como sin leer. */
+const NOTICE_DAYS = 30;
+
 const newestFirst = <T extends { id: string; createdAt?: number }>(items: T[]) =>
   [...items].sort((a, b) => createdMs(b) - createdMs(a));
 
@@ -99,7 +102,7 @@ export function useHRData(session: Session, notify: (text: string, kind?: 'ok' |
   const notifications = useMemo(
     () =>
       newestFirst(rawNotifications.items ?? [])
-        .filter((n) => !hidden.includes(n.id))
+        .filter((n) => !hidden.includes(n.id) && Date.now() - createdMs(n) < NOTICE_DAYS * 86400000)
         .map((n) => ({ ...n, read: read.includes(n.id), date: relativeTime(createdMs(n)) })),
     [rawNotifications.items, read, hidden]
   );

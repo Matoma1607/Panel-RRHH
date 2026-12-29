@@ -20,7 +20,7 @@ El orden importa. Hacelo en un momento de poco uso.
 4. **Crear los accesos:**
    ```bash
    npm install
-   node scripts/configurar-accesos.mjs --clave C:\ruta\clave.json --admin correo@solmar.com.ar
+   node --experimental-require-module scripts/configurar-accesos.mjs --clave C:\ruta\clave.json --admin correo@solmar.com.ar
    ```
    Crea las 11 sucursales y la cuenta de RRHH, y deja los códigos en `codigos-sucursales.txt`.
 5. **Probar las reglas** (necesita Java 21 o superior):
@@ -42,7 +42,7 @@ El orden importa. Hacelo en un momento de poco uso.
 | --- | --- |
 | Trabajar en tu PC (usa los datos reales) | `npm run dev` |
 | Vista previa con datos de ejemplo | `npm run demo` y abrir `dist-demo/index.html` |
-| Cambiar el código de una sucursal | `node scripts/configurar-accesos.mjs --clave clave.json --rotar solmar-alem` |
+| Cambiar el código de una sucursal | `node --experimental-require-module scripts/configurar-accesos.mjs --clave clave.json --rotar solmar-alem` |
 | Revisar tipos | `npm run lint` |
 
 Al cambiar un código, los dispositivos de esa sucursal tienen que volver a ingresar en el plazo de una hora.
