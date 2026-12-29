@@ -3,7 +3,7 @@ import { backend } from '#backend';
 import { UserError } from '../../backend/types';
 import { Button, Dialog } from '../ui';
 
-const MIN = 12;
+const MIN = 8;
 const FIELDS = [
   { id: 'current', label: 'Contraseña actual', autoComplete: 'current-password' },
   { id: 'next', label: 'Contraseña nueva', autoComplete: 'new-password' },
