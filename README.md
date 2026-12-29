@@ -1,104 +1,53 @@
-# SOLMAR - Portal de Recursos Humanos y Comunicación Interna
+# Portal interno de Óptica Solmar
 
-Plataforma web desarrollada para la gestión de comunicación interna, cartelera de novedades, repositorio de documentos oficiales y seguimiento de festejos corporativos de **Óptica SOLMAR**.
+Comunicados, documentos y festejos para las sucursales, con un panel para RRHH.
+React 19, TypeScript, Vite y Tailwind 4. Los datos están en Firebase (Firestore y Authentication) y el sitio, en Netlify.
 
----
+## Cómo funciona el acceso
 
-## 🚀 Tecnologías Utilizadas
+- Cada **sucursal** ingresa con su código. Ve lo publicado para todas y lo suyo.
+- **RRHH** ingresa con correo y contraseña, y puede publicar, editar y borrar.
+- Los permisos los controla la base de datos con `firestore.rules`, no la pantalla.
+- El código lo comparte todo el equipo de la sucursal: **no publicar recibos ni datos personales**.
 
-- **Frontend:** React 18, TypeScript, Vite
-- **Estilos:** Tailwind CSS
-- **Base de Datos & Backend:** Firebase Firestore (sincronización en tiempo real)
-- **Iconografía:** Lucide React
-- **Empaquetado & Build:** Vite
+## Puesta en marcha de esta versión
 
----
+El orden importa. Hacelo en un momento de poco uso.
 
-## 📦 Instalación y Puesta en Marcha
-
-### Prerrequisitos
-- **Node.js** (versión 18 o superior recomendada)
-- **npm** o **yarn**
-
-### Pasos de Instalación
-
-1. **Clonar o descargar el proyecto:**
-   ```bash
-   git clone <URL_DEL_REPOSITORIO>
-   cd solmar-portal-rrhh
-   ```
-
-2. **Instalar las dependencias:**
+1. **Copia de seguridad.** Bajá los documentos importantes del portal actual.
+2. **Activar el ingreso.** En la consola de Firebase, Authentication > Sign-in method: activá **Correo electrónico/contraseña** y desactivá **Anónimo**. En Authentication > Settings, desactivá la creación de cuentas por parte de usuarios.
+3. **Bajar la clave.** Configuración del proyecto > Cuentas de servicio > Generar nueva clave privada. Guardala fuera de esta carpeta.
+4. **Crear los accesos:**
    ```bash
    npm install
+   node scripts/configurar-accesos.mjs --clave C:\ruta\clave.json --admin correo@solmar.com.ar
    ```
-
-3. **Ejecutar el servidor de desarrollo:**
+   Crea las 11 sucursales y la cuenta de RRHH, y deja los códigos en `codigos-sucursales.txt`.
+5. **Probar las reglas** (necesita Java 21 o superior):
    ```bash
-   npm run dev
+   npx firebase-tools emulators:exec --only firestore "npm run test:reglas"
    ```
-   La aplicación estará disponible en `http://localhost:3000` (o el puerto configurado por Vite).
-
-4. **Compilar para producción:**
+6. **Publicar el sitio:** subí los cambios a `main` y Netlify lo publica.
+7. **Activar las reglas**, apenas esté publicado el sitio:
    ```bash
-   npm run build
+   npx firebase-tools login
+   npx firebase-tools deploy --only firestore
    ```
-   Esto generará los archivos estáticos optimizados en la carpeta `dist/`, listos para ser desplegados en plataformas como Vercel, Netlify o Firebase Hosting.
+   Hasta este paso, la base sigue abierta. Después, la versión anterior deja de funcionar.
+8. **Borrar la clave** del equipo y de Cuentas de servicio, y borrar `codigos-sucursales.txt` después de guardar los códigos.
 
----
+## Tareas habituales
 
-## 📁 Estructura del Proyecto
+| Tarea | Comando |
+| --- | --- |
+| Trabajar en tu PC (usa los datos reales) | `npm run dev` |
+| Vista previa con datos de ejemplo | `npm run demo` y abrir `dist-demo/index.html` |
+| Cambiar el código de una sucursal | `node scripts/configurar-accesos.mjs --clave clave.json --rotar solmar-alem` |
+| Revisar tipos | `npm run lint` |
 
-```text
-├── public/                  # Recursos estáticos públicos (logos, favicon)
-├── src/
-│   ├── components/          # Componentes de interfaz de usuario
-│   │   ├── modals/          # Modales para creación y edición de contenido
-│   │   ├── AdminDashboard.tsx   # Panel de control de RRHH
-│   │   ├── AnnouncementFeed.tsx # Cartelera de novedades y comunicados
-│   │   ├── CelebrationsView.tsx # Vista de cumpleaños y aniversarios
-│   │   ├── DocumentsView.tsx    # Repositorio y visualizador de documentos PDF
-│   │   ├── Navbar.tsx           # Barra superior con buscador y notificaciones
-│   │   ├── Navigation.tsx       # Barra de navegación lateral y móvil
-│   │   └── NotificationsPopover.tsx # Menú flotante de notificaciones
-│   ├── data/                # Datos de configuración (tokens por área)
-│   ├── hooks/               # Custom hooks de React (useHRData)
-│   ├── services/            # Servicios de conexión y consultas a Firebase Firestore
-│   ├── types.ts             # Definiciones de tipos e interfaces en TypeScript
-│   ├── App.tsx              # Componente raíz de la aplicación
-│   ├── firebase.ts          # Inicialización y configuración de Firebase
-│   ├── main.tsx             # Punto de entrada de React
-│   └── index.css            # Configuración global de estilos con Tailwind
-├── firestore.rules          # Reglas de seguridad para Firestore
-├── package.json             # Dependencias y scripts del proyecto
-└── vite.config.ts           # Configuración del empaquetador Vite
-```
+Al cambiar un código, los dispositivos de esa sucursal tienen que volver a ingresar en el plazo de una hora.
 
----
+## Límites conocidos
 
-## ✨ Funcionalidades Principales
-
-### 1. 📰 Cartelera de Novedades y Comunicados
-- Publicación de anuncios oficiales categorizados (*General, Políticas, Eventos, Urgente*).
-- Fijado de comunicados prioritarios en la parte superior.
-- Interacción con "Me Gusta" y sección de comentarios en tiempo real con identificación por área.
-
-### 2. 📄 Repositorio de Documentos Corporativos
-- Carga de reglamentos, manuales y formularios en formato PDF o Word.
-- Vista previa embebida, contador de descargas y descarga directa de archivos.
-- Búsqueda y filtrado por categoría (*Reglamentos, Políticas, Formularios, Guías, General*).
-
-### 3. 🎂 Festejos y Reconocimientos
-- Calendario y tarjetas de cumpleaños y aniversarios laborales del personal.
-- Filtros por tipo de festejo y botón interactivo para enviar saludos a compañeros.
-
-### 4. 🔑 Panel de Control y Gestión de RRHH
-- Autenticación administrativa directa mediante contraseña de acceso.
-- Configuración institucional de la empresa (nombre, eslogan, datos de contacto de RRHH).
-- Gestión centralizada de comunicados, documentos y festejos con acciones rápidas de publicación y moderación.
-
----
-
-## 📄 Licencia
-
-Este proyecto es de uso interno exclusivo para **Óptica SOLMAR**.
+- Los avisos aparecen solo mientras el portal está abierto. Para que lleguen con el portal cerrado hace falta un servidor que los envíe.
+- Los archivos pueden pesar hasta 10 MB. Se guardan en Firestore, que en el plan gratuito tiene 1 GB en total.

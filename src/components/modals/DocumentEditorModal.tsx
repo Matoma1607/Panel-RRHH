@@ -1,36 +1,44 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { DocumentItem, DocumentCategory, BranchName, ALL_BRANCHES } from '../../types';
-import { X, FileText, Upload, CheckCircle2, FileSpreadsheet, FileCode, Paperclip, AlertCircle, Trash2, FolderOpen, Building2, Lock, Globe } from 'lucide-react';
+import { useEscape } from '../../hooks/useEscape';
+import { DocumentItem, DocumentCategory, BranchName, ALL_BRANCHES, hasFile } from '../../types';
+import { X, Upload, CheckCircle2, Paperclip, FolderOpen, Building2, Lock, Globe } from 'lucide-react';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (data: Partial<DocumentItem> & { id?: string }) => void;
+  onSave: (
+    data: Partial<DocumentItem> & { id?: string },
+    file: File | null,
+    onProgress: (fraction: number) => void
+  ) => Promise<boolean>;
   editingDocument?: DocumentItem | null;
+  defaultBranch?: BranchName;
 }
 
-const CATEGORIES: DocumentCategory[] = ['Reglamentos', 'Políticas', 'Formularios', 'Guías', 'General', 'Beneficios', 'Recibos'];
+const CATEGORIES: DocumentCategory[] = ['Reglamentos', 'Políticas', 'Formularios', 'Guías', 'General', 'Beneficios'];
+const MAX_MB = 10;
 
 export const DocumentEditorModal: React.FC<Props> = ({
   isOpen,
   onClose,
   onSave,
   editingDocument,
+  defaultBranch,
 }) => {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<DocumentCategory>('Políticas');
   const [targetBranch, setTargetBranch] = useState<'Todas' | BranchName>('Todas');
   const [description, setDescription] = useState('');
   const [fileType, setFileType] = useState<'PDF' | 'DOCX' | 'XLSX'>('PDF');
-  const [fileSize, setFileSize] = useState('1.5 MB');
+  const [fileSize, setFileSize] = useState('');
   const [contentSnippet, setContentSnippet] = useState('');
   
   // Real file upload state
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
-  const [uploadedFileDataUrl, setUploadedFileDataUrl] = useState<string>('');
+  const [fileError, setFileError] = useState('');
+  const [progress, setProgress] = useState<number | null>(null);
   const [uploadedFileName, setUploadedFileName] = useState<string>('');
   const [isDragging, setIsDragging] = useState(false);
-  const [isReadingFile, setIsReadingFile] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -61,71 +69,42 @@ export const DocumentEditorModal: React.FC<Props> = ({
       setFileType(editingDocument.fileType);
       setFileSize(editingDocument.fileSize);
       setContentSnippet(editingDocument.contentSnippet || '');
-      setUploadedFileName(editingDocument.fileName || editingDocument.title);
-      setUploadedFileDataUrl(editingDocument.fileData || editingDocument.fileUrl || '');
+      setUploadedFileName(hasFile(editingDocument) ? editingDocument.fileName || editingDocument.title : '');
       setUploadedFile(null);
     } else {
       setTitle('');
       setCategory('Políticas');
-      setTargetBranch('Todas');
+      setTargetBranch(defaultBranch ?? 'Todas');
       setDescription('');
       setFileType('PDF');
-      setFileSize('1.8 MB');
+      setFileSize('');
       setContentSnippet('');
       setUploadedFile(null);
-      setUploadedFileDataUrl('');
       setUploadedFileName('');
     }
-  }, [editingDocument, isOpen]);
+    setFileError('');
+    setProgress(null);
+  }, [editingDocument, defaultBranch, isOpen]);
 
+  useEscape(isOpen, onClose);
   if (!isOpen) return null;
 
   const processSelectedFile = (file: File) => {
-    try {
-      setIsReadingFile(true);
-      const name = file.name;
-      const lowerName = name.toLowerCase();
-      
-      let detectedType: 'PDF' | 'DOCX' | 'XLSX' = 'PDF';
-      if (lowerName.endsWith('.docx') || lowerName.endsWith('.doc')) {
-        detectedType = 'DOCX';
-      } else if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls') || lowerName.endsWith('.csv')) {
-        detectedType = 'XLSX';
-      } else {
-        detectedType = 'PDF';
-      }
-
-      // Size formatting
-      const sizeMb = file.size / (1024 * 1024);
-      const formattedSize = sizeMb >= 1 ? `${sizeMb.toFixed(1)} MB` : `${(file.size / 1024).toFixed(0)} KB`;
-
-      setUploadedFile(file);
-      setUploadedFileName(name);
-      setFileType(detectedType);
-      setFileSize(formattedSize);
-
-      // Auto-fill title if empty
-      if (!title || title.trim() === '') {
-        const cleanTitle = name.replace(/\.[^/.]+$/, '');
-        setTitle(cleanTitle);
-      }
-
-      // Read as Base64 Data URL so it can be previewed or downloaded directly
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setUploadedFileDataUrl(reader.result);
-        }
-        setIsReadingFile(false);
-      };
-      reader.onerror = () => {
-        setIsReadingFile(false);
-      };
-      reader.readAsDataURL(file);
-    } catch (err) {
-      console.error('Error reading file:', err);
-      setIsReadingFile(false);
+    const type = file.name.match(/\.(pdf|docx|xlsx)$/i)?.[1].toUpperCase() as DocumentItem['fileType'] | undefined;
+    if (!type) {
+      setFileError('Ese formato no se admite. Subí un PDF, un Word (.docx) o un Excel (.xlsx).');
+      return;
     }
+    if (file.size > MAX_MB * 1024 * 1024) {
+      setFileError(`El archivo pesa ${(file.size / 1048576).toFixed(1)} MB y el máximo es ${MAX_MB} MB. Probá comprimirlo.`);
+      return;
+    }
+    setFileError('');
+    setUploadedFile(file);
+    setUploadedFileName(file.name);
+    setFileType(type);
+    setFileSize(file.size >= 1048576 ? `${(file.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`);
+    if (!title.trim()) setTitle(file.name.replace(/\.[^/.]+$/, ''));
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -169,39 +148,32 @@ export const DocumentEditorModal: React.FC<Props> = ({
     }
   };
 
-  const handleRemoveFile = (e: React.MouseEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    e.stopPropagation();
-    setUploadedFile(null);
-    setUploadedFileName('');
-    setUploadedFileDataUrl('');
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    
-    // Ensure clean final filename title
-    let finalTitle = title.trim();
-    const ext = fileType.toLowerCase();
-    if (!finalTitle.toLowerCase().endsWith(`.${ext}`)) {
-      finalTitle = `${finalTitle}.${ext}`;
+    if (!uploadedFileName) {
+      setFileError('Elegí el archivo que querés publicar.');
+      return;
     }
-
-    onSave({
-      id: editingDocument?.id,
-      title: finalTitle,
-      category,
-      targetBranch,
-      description: description.trim(),
-      fileType,
-      fileSize,
-      contentSnippet: contentSnippet.trim() || description.trim(),
-      fileName: uploadedFileName || finalTitle,
-      fileData: uploadedFileDataUrl || editingDocument?.fileData || undefined,
-      fileUrl: uploadedFileDataUrl || editingDocument?.fileUrl || undefined,
-    });
-    onClose();
+    const ext = `.${fileType.toLowerCase()}`;
+    const name = title.trim();
+    setProgress(0);
+    const saved = await onSave(
+      {
+        id: editingDocument?.id,
+        title: name.toLowerCase().endsWith(ext) ? name : name + ext,
+        category,
+        targetBranch,
+        description: description.trim(),
+        fileType,
+        fileSize,
+        contentSnippet: contentSnippet.trim(),
+        fileName: uploadedFileName,
+      },
+      uploadedFile,
+      setProgress
+    );
+    setProgress(null);
+    if (saved) onClose();
   };
 
   return (
@@ -231,7 +203,7 @@ export const DocumentEditorModal: React.FC<Props> = ({
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 text-slate-400 hover:text-slate-600 p-1.5 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+          className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 text-slate-500 hover:text-slate-600 p-1.5 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
           aria-label="Cerrar modal"
         >
           <X className="w-5 h-5" />
@@ -243,10 +215,10 @@ export const DocumentEditorModal: React.FC<Props> = ({
           </div>
           <div>
             <h3 className="font-bold text-slate-900 text-base sm:text-lg">
-              {editingDocument ? 'Editar Documento' : 'Subir Documento (PDF o Word)'}
+              {editingDocument ? 'Editar documento' : 'Subir documento'}
             </h3>
-            <p className="text-[11px] sm:text-xs text-slate-500">
-              Carga un archivo oficial PDF, Word (.docx) o Excel y define la sucursal.
+            <p className="text-xs sm:text-xs text-slate-500">
+              PDF, Word o Excel de hasta 10 MB.
             </p>
           </div>
         </div>
@@ -258,15 +230,15 @@ export const DocumentEditorModal: React.FC<Props> = ({
             <label className="block font-bold text-slate-800 flex flex-wrap items-center justify-between gap-1.5">
               <span className="flex items-center gap-1.5">
                 <Building2 className="w-4 h-4 text-teal-700 shrink-0" />
-                <span>Sucursal de Destino (Visibilidad)</span>
+                <span>¿Quién lo ve?</span>
               </span>
               {targetBranch === 'Todas' ? (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 flex items-center gap-1">
+                <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 flex items-center gap-1">
                   <Globe className="w-3 h-3" />
-                  <span>Público General</span>
+                  <span>Todo el personal</span>
                 </span>
               ) : (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
+                <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
                   <Lock className="w-3 h-3 text-amber-700" />
                   <span>Exclusivo Sucursal</span>
                 </span>
@@ -278,20 +250,20 @@ export const DocumentEditorModal: React.FC<Props> = ({
               onChange={(e) => setTargetBranch(e.target.value as any)}
               className="w-full px-3 py-2.5 sm:py-2 bg-white border border-slate-300 rounded-xl text-slate-900 text-sm sm:text-xs font-semibold focus:outline-none focus:border-teal-700"
             >
-              <option value="Todas">🌐 Todas las sucursales (Visible para todo el personal)</option>
+              <option value="Todas">Todas las sucursales</option>
               {ALL_BRANCHES.map((b) => (
                 <option key={b} value={b}>
-                  📍 {b} (Solo visible para colaboradores de {b})
+                  Solo {b}
                 </option>
               ))}
             </select>
 
-            <p className="text-[11px] text-slate-500 leading-relaxed">
+            <p className="text-xs text-slate-500 leading-relaxed">
               {targetBranch === 'Todas' ? (
-                <span>Cualquier empleado de cualquier sucursal podrá consultar y descargar este documento.</span>
+                <span>Lo ven y descargan todas las sucursales. No subas recibos ni datos personales: el código es compartido por todo el equipo.</span>
               ) : (
                 <span className="text-amber-800 font-medium">
-                  🔒 Privacidad activa: Únicamente los empleados de <strong>{targetBranch}</strong> podrán acceder a este archivo.
+                  Solo lo ve la sucursal <strong>{targetBranch}</strong>.
                 </span>
               )}
             </p>
@@ -300,14 +272,14 @@ export const DocumentEditorModal: React.FC<Props> = ({
           {/* File Selector & Drag Area */}
           <div>
             <label className="block font-bold text-slate-700 mb-1.5">
-              Archivo Adjunto (PDF, Word o Excel)
+              Archivo
             </label>
             
             <input
               id="document-file-input"
               ref={fileInputRef}
               type="file"
-              accept=".pdf,.doc,.docx,.xlsx,.xls"
+              accept=".pdf,.docx,.xlsx"
               onChange={handleFileInputChange}
               className="hidden"
             />
@@ -329,18 +301,14 @@ export const DocumentEditorModal: React.FC<Props> = ({
                 <div className="w-full space-y-3">
                   <div className="flex items-center gap-3 w-full px-2.5 py-2 bg-white rounded-xl border border-emerald-200 shadow-xs">
                     <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                      {isReadingFile ? (
-                        <div className="w-5 h-5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="w-6 h-6" />
-                      )}
+                      <CheckCircle2 className="w-6 h-6" />
                     </div>
                     <div className="text-left flex-1 min-w-0">
                       <p className="font-bold text-slate-900 text-xs sm:text-sm truncate">
                         {uploadedFileName}
                       </p>
-                      <p className="text-[11px] text-emerald-700 font-medium">
-                        Formato {fileType} • {fileSize}
+                      <p className="text-xs text-emerald-700 font-medium">
+                        {fileType}, {fileSize}
                       </p>
                     </div>
                     
@@ -348,31 +316,23 @@ export const DocumentEditorModal: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer"
+                        className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
                       >
                         Cambiar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleRemoveFile}
-                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                        title="Quitar archivo"
-                      >
-                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
                 </div>
               ) : (
                 <div className="space-y-2 py-1.5 w-full flex flex-col items-center">
-                  <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white shadow-xs border border-slate-200 text-[#38484c] flex items-center justify-center">
-                    <FolderOpen className="w-5 h-5 sm:w-6 sm:h-6 text-[#38484c]" />
+                  <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white shadow-xs border border-slate-200 text-brand flex items-center justify-center">
+                    <FolderOpen className="w-5 h-5 sm:w-6 sm:h-6 text-brand" />
                   </div>
                   <div>
                     <p className="font-bold text-slate-800 text-xs sm:text-sm">
-                      Toca para buscar o arrastrá tu PDF/Word aquí
+                      Arrastrá el archivo o elegilo desde el equipo
                     </p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
+                    <p className="text-xs text-slate-500 mt-0.5">
                       Formatos admitidos: <span className="font-medium text-slate-700">PDF, DOCX, XLSX</span>
                     </p>
                   </div>
@@ -381,35 +341,41 @@ export const DocumentEditorModal: React.FC<Props> = ({
                     onClick={() => fileInputRef.current?.click()}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 sm:py-2 bg-white border border-slate-300 hover:border-slate-400 hover:bg-slate-50 rounded-xl text-xs font-bold text-slate-700 shadow-xs transition-colors cursor-pointer"
                   >
-                    <Paperclip className="w-3.5 h-3.5 text-[#38484c]" />
-                    <span>Seleccionar archivo desde el equipo</span>
+                    <Paperclip className="w-3.5 h-3.5 text-brand" />
+                    <span>Elegir archivo</span>
                   </button>
                 </div>
               )}
             </div>
           </div>
 
+          {fileError && (
+            <p role="alert" className="text-sm font-medium text-red-700">
+              {fileError}
+            </p>
+          )}
+
           {/* Title input */}
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Título del Documento</label>
+            <label className="block font-bold text-slate-700 mb-1">Título</label>
             <input
               type="text"
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ej: Procedimiento Operativo Sucursal 2026"
-              className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:border-[#38484c]"
+              className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:border-brand"
             />
           </div>
 
           {/* Category & Format */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid gap-3">
             <div>
               <label className="block font-bold text-slate-700 mb-1">Categoría</label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as any)}
-                className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-[#38484c]"
+                className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-brand"
               >
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -419,45 +385,32 @@ export const DocumentEditorModal: React.FC<Props> = ({
               </select>
             </div>
 
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Formato</label>
-              <select
-                value={fileType}
-                onChange={(e) => setFileType(e.target.value as any)}
-                className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-[#38484c]"
-              >
-                <option value="PDF">PDF (.pdf)</option>
-                <option value="DOCX">Word (.docx)</option>
-                <option value="XLSX">Excel (.xlsx)</option>
-              </select>
-            </div>
           </div>
 
           {/* Description */}
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Descripción para Colaboradores</label>
+            <label className="block font-bold text-slate-700 mb-1">Descripción</label>
             <textarea
               required
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Indica qué información contiene y a quién está dirigido..."
-              className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-[#38484c] resize-y"
+              placeholder="Qué contiene y para quién es"
+              className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-brand resize-y"
             />
           </div>
 
           {/* Content / Snippet for reading preview */}
           <div>
             <label className="block font-semibold text-slate-700 mb-1 flex items-center justify-between">
-              <span>Texto / Resumen para Lectura Rápida (Opcional)</span>
-              <span className="text-[10px] text-slate-400">Puntos clave</span>
+              <span>Resumen para leer en pantalla (opcional)</span>
             </label>
             <textarea
               rows={3}
               value={contentSnippet}
               onChange={(e) => setContentSnippet(e.target.value)}
-              placeholder="Puntos clave, artículos o resumen del documento para lectura directa en pantalla..."
-              className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-[#38484c] resize-y"
+              placeholder="Los puntos principales, para quien no abra el archivo"
+              className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-brand resize-y"
             />
           </div>
 
@@ -472,11 +425,19 @@ export const DocumentEditorModal: React.FC<Props> = ({
             </button>
             <button
               type="submit"
-              disabled={isReadingFile}
-              className="w-full sm:w-auto px-5 py-2.5 sm:py-2 bg-[#38484c] text-white font-semibold text-xs rounded-xl hover:bg-[#2c393c] shadow-xs flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+              disabled={progress !== null}
+              className="w-full sm:w-auto px-5 py-2.5 sm:py-2 bg-brand text-white font-semibold text-xs rounded-xl hover:bg-ink shadow-xs flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>{editingDocument ? 'Guardar Cambios' : 'Subir y Publicar Documento'}</span>
+              <span>
+                {progress !== null
+                  ? uploadedFile
+                    ? `Subiendo ${Math.round(progress * 100)} %`
+                    : 'Guardando…'
+                  : editingDocument
+                    ? 'Guardar cambios'
+                    : 'Publicar documento'}
+              </span>
             </button>
           </div>
         </form>

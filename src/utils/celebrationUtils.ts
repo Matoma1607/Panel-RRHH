@@ -63,6 +63,16 @@ export function parseCelebrationDate(dateStr: string): { day: number; month: num
     }
   }
 
+  // Antes que dd/mm, que confundiría "2026-08-18" ISO format
+  const isoMatch = str.match(/^\d{4}-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    const month = parseInt(isoMatch[1], 10);
+    const day = parseInt(isoMatch[2], 10);
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
+      return { day, month };
+    }
+  }
+
   // Pattern 2: "18/08" or "18-08" or "18/08/1995"
   const slashMatch = str.match(/(\d{1,2})[\/\-\.](\d{1,2})/);
   if (slashMatch) {
@@ -71,16 +81,6 @@ export function parseCelebrationDate(dateStr: string): { day: number; month: num
     // If p1 > 12, p1 is day and p2 is month
     if (p1 >= 1 && p1 <= 31 && p2 >= 1 && p2 <= 12) {
       return { day: p1, month: p2 };
-    }
-  }
-
-  // Pattern 3: "2026-08-18" ISO format
-  const isoMatch = str.match(/\d{4}-(\d{2})-(\d{2})/);
-  if (isoMatch) {
-    const month = parseInt(isoMatch[1], 10);
-    const day = parseInt(isoMatch[2], 10);
-    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
-      return { day, month };
     }
   }
 

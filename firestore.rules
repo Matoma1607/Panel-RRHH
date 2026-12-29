@@ -2,50 +2,103 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions
-    function isValidId(id) {
-      return id is string && id.size() > 0 && id.size() <= 128;
+    // Los permisos salen de los "custom claims" que asigna scripts/configurar-accesos.mjs:
+    //   RRHH      -> { role: 'admin' }
+    //   Sucursal  -> { role: 'branch', branch: 'Solmar Alem' }
+    function isAdmin() {
+      return request.auth != null && request.auth.token.get('role', '') == 'admin';
+    }
+    function isBranch() {
+      return request.auth != null && request.auth.token.get('role', '') == 'branch';
+    }
+    function isMember() {
+      return isAdmin() || isBranch();
+    }
+    function canSee(target) {
+      return isAdmin() || (isBranch() && target in ['Todas', request.auth.token.branch]);
+    }
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+    // Agrega un solo elemento a una lista, sin tocar los que ya estaban.
+    function addsOne(field) {
+      return request.resource.data[field].size() == resource.data.get(field, []).size() + 1
+        && request.resource.data[field].hasAll(resource.data.get(field, []));
+    }
+    // Texto y autor razonables; nadie de una sucursal puede firmar como RRHH.
+    function validAuthor(name) {
+      return name is string && name.size() > 0 && name.size() <= 120
+        && !name.lower().matches('.*(rrhh|recursos humanos).*');
+    }
+    function validText(text) {
+      return text is string && text.size() > 0 && text.size() <= 1000;
     }
 
-    // Default deny
+    match /announcements/{id} {
+      allow read: if canSee(resource.data.targetBranch);
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (canSee(resource.data.targetBranch) && (isLike() || isComment()));
+
+      function isLike() {
+        return changed().hasOnly(['likes'])
+          && request.resource.data.likes is int
+          && request.resource.data.likes >= 0
+          && request.resource.data.likes - resource.data.get('likes', 0) in [-1, 1];
+      }
+      function isComment() {
+        let list = request.resource.data.comments;
+        let last = list[list.size() - 1];
+        return changed().hasOnly(['comments']) && addsOne('comments')
+          && last.keys().hasOnly(['id', 'authorName', 'text', 'date'])
+          && validAuthor(last.authorName) && validText(last.text);
+      }
+    }
+
+    match /documents/{id} {
+      allow read: if canSee(resource.data.targetBranch);
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        canSee(resource.data.targetBranch)
+        && changed().hasOnly(['downloadCount'])
+        && request.resource.data.downloadCount == resource.data.get('downloadCount', 0) + 1
+      );
+
+      // El archivo va en partes: cada una hereda la visibilidad del documento.
+      match /parts/{part} {
+        allow read: if isAdmin()
+          || (isBranch() && canSee(get(/databases/$(database)/documents/documents/$(id)).data.targetBranch));
+        allow write: if isAdmin();
+      }
+    }
+
+    match /celebrations/{id} {
+      allow read: if isMember();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (isBranch() && isGreeting());
+
+      function isGreeting() {
+        let list = request.resource.data.greetings;
+        let last = list[list.size() - 1];
+        return changed().hasOnly(['greetings', 'greetingsCount']) && addsOne('greetings')
+          && request.resource.data.greetingsCount == resource.data.get('greetingsCount', 0) + 1
+          && last.keys().hasOnly(['id', 'authorName', 'branch', 'message', 'date'])
+          && last.branch == request.auth.token.branch
+          && validAuthor(last.authorName) && validText(last.message);
+      }
+    }
+
+    match /notifications/{id} {
+      allow read: if canSee(resource.data.targetBranch);
+      allow write: if isAdmin();
+    }
+
+    match /company/{id} {
+      allow read: if isMember();
+      allow write: if isAdmin();
+    }
+
     match /{document=**} {
       allow read, write: if false;
-    }
-
-    // Announcements
-    match /announcements/{announcementId} {
-      allow read: if true;
-      allow write: if isValidId(announcementId);
-    }
-
-    // Documents
-    match /documents/{documentId} {
-      allow read: if true;
-      allow write: if isValidId(documentId);
-    }
-
-    // Celebrations
-    match /celebrations/{celebrationId} {
-      allow read: if true;
-      allow write: if isValidId(celebrationId);
-    }
-
-    // Notifications
-    match /notifications/{notificationId} {
-      allow read: if true;
-      allow write: if isValidId(notificationId);
-    }
-
-    // Push Subscriptions (for mobile and desktop browser notifications)
-    match /push_subscriptions/{subscriptionId} {
-      allow read: if true;
-      allow write: if isValidId(subscriptionId);
-    }
-
-    // Company Settings
-    match /company/{configId} {
-      allow read: if true;
-      allow write: if isValidId(configId);
     }
   }
 }

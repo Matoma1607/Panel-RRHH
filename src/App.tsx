@@ -1,465 +1,252 @@
-import React, { useState, useEffect } from 'react';
-import { useHRData } from './hooks/useHRData';
-
-// Layout & Views
-import { Navbar } from './components/Navbar';
-import { Navigation } from './components/Navigation';
-import { RightRail } from './components/RightRail';
-import { AnnouncementFeed } from './components/AnnouncementFeed';
-import { DocumentsView } from './components/DocumentsView';
-import { CelebrationsView } from './components/CelebrationsView';
+import { useCallback, useEffect, useState } from 'react';
+import { backend } from '#backend';
+import type { Session } from './backend/types';
 import { AdminDashboard } from './components/AdminDashboard';
-
-// Modals
-import { AdminLoginModal } from './components/AdminLoginModal';
+import { AnnouncementFeed } from './components/AnnouncementFeed';
+import { CelebrationsView } from './components/CelebrationsView';
+import { DocumentsView } from './components/DocumentsView';
+import { Layout, type Tab } from './components/Layout';
+import { LoginScreen } from './components/LoginScreen';
 import { AnnouncementEditorModal } from './components/modals/AnnouncementEditorModal';
-import { DocumentEditorModal } from './components/modals/DocumentEditorModal';
 import { CelebrationEditorModal } from './components/modals/CelebrationEditorModal';
-import { BranchSelectorModal } from './components/modals/BranchSelectorModal';
+import { DocumentEditorModal } from './components/modals/DocumentEditorModal';
 import { UserProfileModal } from './components/modals/UserProfileModal';
-import { PushNotificationBanner } from './components/PushNotificationBanner';
-import { registerServiceWorker } from './services/pushNotificationService';
+import { RightRail } from './components/RightRail';
+import { Button, Dialog, Toast, type ToastData } from './components/ui';
+import { useHRData } from './hooks/useHRData';
+import { useSession } from './hooks/useSession';
+import { registerServiceWorker } from './services/deviceNotifications';
+import {
+  parseBranchFromQuery,
+  type Announcement,
+  type BranchName,
+  type CelebrationItem,
+  type DocumentItem,
+} from './types';
 
-// Types
-import { Announcement, DocumentItem, CelebrationItem, BranchName, ALL_BRANCHES, parseBranchFromQuery } from './types';
+const params = new URLSearchParams(location.search);
+const linkedBranch = parseBranchFromQuery(params.get('sucursal') ?? params.get('branch') ?? params.get('sede'));
+
+/** Sección y elemento a los que apunta un enlace compartido. */
+const linkedPlace = (): { tab: Tab; id: string | null } => {
+  const announcement = params.get('announcement') ?? location.hash.match(/^#announcement-(.+)/)?.[1];
+  const doc = params.get('document') ?? location.hash.match(/^#document-(.+)/)?.[1];
+  if (announcement) return { tab: 'feed', id: announcement };
+  if (doc) return { tab: 'documents', id: doc };
+  if (params.get('tab') === 'celebrations' || location.hash === '#festejos') return { tab: 'celebrations', id: null };
+  return { tab: 'feed', id: null };
+};
+
+const readName = () => {
+  try {
+    return localStorage.getItem('solmar_user_name') ?? '';
+  } catch {
+    return '';
+  }
+};
 
 export default function App() {
-  const {
-    role,
-    isAdminLoggedIn,
-    companyInfo,
-    announcements,
-    documents,
-    celebrations,
-    notifications,
-    // Auth
-    loginAdmin,
-    logoutAdmin,
-    toggleRoleDirectly,
-    setCompanyInfo,
-    // Actions
-    toggleLikeAnnouncement,
-    addCommentToAnnouncement,
-    saveAnnouncement,
-    deleteAnnouncement,
-    saveDocument,
-    incrementDocumentDownload,
-    deleteDocument,
-    sendGreeting,
-    saveCelebration,
-    deleteCelebration,
-    markNotificationAsRead,
-    clearNotifications,
-    deleteNotification,
-    deleteAllNotifications,
-  } = useHRData();
+  const session = useSession();
+  useEffect(registerServiceWorker, []);
 
-  const [activeTab, setActiveTab] = useState<string>('feed');
-  const [globalSearch, setGlobalSearch] = useState<string>('');
-  const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
+  if (session === undefined) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-ink" role="status" aria-label="Abriendo el portal">
+        <span className="animate-pulse text-2xl font-extrabold tracking-[0.18em] text-white">SOLMAR</span>
+      </div>
+    );
+  }
+  if (!session) return <LoginScreen initialBranch={linkedBranch} />;
+  return <Portal key={session.role === 'admin' ? 'admin' : session.branch} session={session} />;
+}
 
-  // Branch Selection & Permanent Lock States
-  const [isDirectBranchLink, setIsDirectBranchLink] = useState<boolean>(false);
-  const [hasConfiguredBranch, setHasConfiguredBranch] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const branchQuery = params.get('sucursal') || params.get('branch') || params.get('sede');
-      if (parseBranchFromQuery(branchQuery)) return true;
-      const saved = localStorage.getItem('solmar_user_branch');
-      if (saved && ALL_BRANCHES.includes(saved as any)) return true;
-    }
-    return false;
-  });
+/** null = cerrado; {} = crear; con id = editar */
+type Editing<T> = { item: T | null; branch?: BranchName } | null;
+type Deleting = { title: string; confirm: () => Promise<boolean> } | null;
 
-  const [userBranch, setUserBranch] = useState<BranchName>(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const branchQuery = params.get('sucursal') || params.get('branch') || params.get('sede');
-      const parsedFromQuery = parseBranchFromQuery(branchQuery);
-      if (parsedFromQuery) {
-        localStorage.setItem('solmar_user_branch', parsedFromQuery);
-        return parsedFromQuery;
-      }
-      const saved = localStorage.getItem('solmar_user_branch') as BranchName;
-      if (saved && ALL_BRANCHES.includes(saved)) {
-        return saved;
-      }
-    }
-    return 'Solmar Alem';
-  });
+function Portal({ session }: { session: Session }) {
+  const isAdmin = session.role === 'admin';
+  const branch = session.role === 'branch' ? session.branch : undefined;
 
-  const [isBranchPickerOpen, setIsBranchPickerOpen] = useState<boolean>(() => {
-    // If not configured and not admin, show initial picker
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const branchQuery = params.get('sucursal') || params.get('branch') || params.get('sede');
-      if (parseBranchFromQuery(branchQuery)) return false;
-      const saved = localStorage.getItem('solmar_user_branch');
-      if (saved && ALL_BRANCHES.includes(saved as any)) return false;
-    }
-    return true; // Show initial selection if branch not chosen yet
-  });
-
-  const [userName, setUserName] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('solmar_user_name') || '';
-    }
-    return '';
-  });
-
-  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
-
-  const handleSaveUserName = (name: string) => {
-    const trimmed = name.trim();
-    setUserName(trimmed);
-    if (typeof window !== 'undefined') {
-      if (trimmed) {
-        localStorage.setItem('solmar_user_name', trimmed);
-      } else {
-        localStorage.removeItem('solmar_user_name');
-      }
-    }
-  };
-
+  const [toast, setToast] = useState<ToastData | null>(null);
+  const notify = useCallback((text: string, kind: 'ok' | 'error' = 'ok') => setToast({ id: Date.now(), text, kind }), []);
   useEffect(() => {
-    // Check URL parameters for deep linking & branch context
-    const params = new URLSearchParams(window.location.search);
-    const annId = params.get('announcement');
-    const docId = params.get('document');
-    const branchQuery = params.get('sucursal') || params.get('branch') || params.get('sede');
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), toast.kind === 'ok' ? 3500 : 8000);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
-    const parsedBranch = parseBranchFromQuery(branchQuery);
-    if (parsedBranch) {
-      setUserBranch(parsedBranch);
-      setIsDirectBranchLink(true);
-      setHasConfiguredBranch(true);
-      setIsBranchPickerOpen(false);
-      localStorage.setItem('solmar_user_branch', parsedBranch);
+  const data = useHRData(session, notify);
+  const [place, setPlace] = useState(linkedPlace);
+  const [search, setSearch] = useState('');
+  const [userName, setUserName] = useState(readName);
+  const [nameOpen, setNameOpen] = useState(false);
+  const [announcement, setAnnouncement] = useState<Editing<Announcement>>(null);
+  const [doc, setDoc] = useState<Editing<DocumentItem>>(null);
+  const [celebration, setCelebration] = useState<Editing<CelebrationItem>>(null);
+  const [deleting, setDeleting] = useState<Deleting>(null);
+
+  const go = (tab: Tab, id: string | null = null) => {
+    setPlace({ tab, id });
+    if (!id) window.scrollTo({ top: 0 });
+  };
+
+  const saveName = (name: string) => {
+    const clean = name.trim().slice(0, 60);
+    setUserName(clean);
+    try {
+      localStorage.setItem('solmar_user_name', clean);
+    } catch {
+      // Sin almacenamiento, el nombre dura lo que dure la pestaña.
     }
-
-    if (annId) {
-      setActiveTab('feed');
-      setHighlightedItemId(annId);
-    } else if (docId) {
-      setActiveTab('documents');
-      setHighlightedItemId(docId);
-    } else if (window.location.hash) {
-      const hash = window.location.hash;
-      if (hash.startsWith('#announcement-')) {
-        setActiveTab('feed');
-        setHighlightedItemId(hash.replace('#announcement-', ''));
-      } else if (hash.startsWith('#document-')) {
-        setActiveTab('documents');
-        setHighlightedItemId(hash.replace('#document-', ''));
-      }
-    }
-
-    // Register Service Worker silently in background
-    registerServiceWorker();
-
-    // Global drag-and-drop prevention
-    const preventDrag = (e: DragEvent) => {
-      e.preventDefault();
-    };
-    window.addEventListener('dragover', preventDrag, false);
-    window.addEventListener('drop', preventDrag, false);
-
-    return () => {
-      window.removeEventListener('dragover', preventDrag, false);
-      window.removeEventListener('drop', preventDrag, false);
-    };
-  }, []);
-
-  const handleSelectBranch = (branch: BranchName) => {
-    setUserBranch(branch);
-    setHasConfiguredBranch(true);
-    setIsBranchPickerOpen(false);
-    localStorage.setItem('solmar_user_branch', branch);
   };
 
-  // Modals state
-  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const comment = (id: string, text: string, name = userName) =>
+    data.addComment(id, text, isAdmin ? 'RRHH SOLMAR' : `${name || 'Colaborador'} (${branch})`);
 
-  const [isAnnouncementModalOpen, setIsAnnouncementModalOpen] = useState(false);
-  const [editingAnnouncement, setEditingAnnouncement] = useState<Announcement | null>(null);
-
-  const [isDocumentModalOpen, setIsDocumentModalOpen] = useState(false);
-  const [editingDocument, setEditingDocument] = useState<DocumentItem | null>(null);
-
-  const [isCelebrationModalOpen, setIsCelebrationModalOpen] = useState(false);
-  const [editingCelebration, setEditingCelebration] = useState<CelebrationItem | null>(null);
-
-  // Publish permissions
-  const canPublish = role === 'admin' || isAdminLoggedIn;
-
-  const handleOpenNewAnnouncement = () => {
-    setEditingAnnouncement(null);
-    setIsAnnouncementModalOpen(true);
-  };
-
-  const handleAddComment = (id: string, text: string, explicitAuthorName?: string) => {
-    let author = explicitAuthorName;
-    if (!author) {
-      if (isAdminLoggedIn || role === 'admin') {
-        author = 'RRHH SOLMAR';
-      } else {
-        const effectiveName = userName.trim() || 'Colaborador';
-        author = userBranch ? `${effectiveName} (${userBranch})` : effectiveName;
-      }
-    }
-    addCommentToAnnouncement(id, text, author);
-  };
-
-  const handleEditAnnouncement = (ann: Announcement) => {
-    setEditingAnnouncement(ann);
-    setIsAnnouncementModalOpen(true);
-  };
-
-  const handleOpenNewDocument = (targetBranchOverride?: BranchName) => {
-    if (targetBranchOverride) {
-      setEditingDocument({
-        id: '',
-        title: '',
-        category: 'Reglamentos',
-        targetBranch: targetBranchOverride,
-        fileType: 'PDF',
-        fileSize: '1.2 MB',
-        updatedDate: new Date().toISOString().split('T')[0],
-        downloadCount: 0,
-        description: '',
-      });
-    } else {
-      setEditingDocument(null);
-    }
-    setIsDocumentModalOpen(true);
-  };
-
-  const handleEditDocument = (doc: DocumentItem) => {
-    setEditingDocument(doc);
-    setIsDocumentModalOpen(true);
-  };
-
-  const handleOpenNewCelebration = () => {
-    setEditingCelebration(null);
-    setIsCelebrationModalOpen(true);
-  };
-
-  const handleEditCelebration = (cel: CelebrationItem) => {
-    setEditingCelebration(cel);
-    setIsCelebrationModalOpen(true);
-  };
-
-  const handleLogin = (password: string) => {
-    const res = loginAdmin(password);
-    if (res.success) {
-      setActiveTab('feed');
-    }
-    return res;
-  };
+  const askDelete = (title: string, confirm: () => Promise<boolean>) => setDeleting({ title, confirm });
+  const deleteAnnouncement = (a: Announcement) => askDelete(a.title, () => data.deleteAnnouncement(a.id));
 
   return (
-    <div className="min-h-screen relative text-slate-800 font-sans antialiased pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-8 w-full max-w-full overflow-x-hidden bg-[#eef1ee]">
-      
-      <div className="relative z-10">
-        {/* Top Main Bar */}
-      <Navbar
-        companyInfo={companyInfo}
-        role={role}
-        isAdminLoggedIn={isAdminLoggedIn}
-        userBranch={userBranch}
-        isDirectBranchLink={isDirectBranchLink}
-        onOpenBranchPicker={isAdminLoggedIn ? () => setIsBranchPickerOpen(true) : undefined}
+    <>
+      <Layout
+        session={session}
+        data={data}
+        tab={place.tab}
+        onTab={(tab) => go(tab)}
+        onOpenItem={(n) => go(n.linkTab ?? 'feed', n.type === 'celebration' ? null : (n.itemId ?? null))}
+        search={search}
+        onSearch={(text) => {
+          setSearch(text);
+          if (place.tab === 'admin') go('feed');
+        }}
         userName={userName}
-        onOpenProfileModal={() => setIsProfileModalOpen(true)}
-        notifications={notifications}
-        onMarkNotificationAsRead={markNotificationAsRead}
-        onClearNotifications={clearNotifications}
-        onDeleteNotification={deleteNotification}
-        onDeleteAllNotifications={deleteAllNotifications}
-        onOpenLogin={() => setIsLoginModalOpen(true)}
-        onLogout={logoutAdmin}
-        onRoleToggle={toggleRoleDirectly}
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        globalSearch={globalSearch}
-        setGlobalSearch={setGlobalSearch}
-        announcements={announcements}
-        documents={documents}
-        celebrations={celebrations}
-      />
-
-      {/* 3-Column Main Container Layout */}
-      <div className="w-full max-w-[1600px] mx-auto px-3 sm:px-4 lg:px-6 py-4 flex gap-4 min-w-0">
-        
-        {/* 1. Sidebar Izquierdo (~220px) */}
-        <Navigation
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
-          role={role}
-          isAdminLoggedIn={isAdminLoggedIn}
-          upcomingCelebrationsCount={celebrations.length}
-          newAnnouncementsCount={announcements.length}
-          updatedDocsCount={documents.length}
-          userName={userName}
-          userBranch={userBranch}
-          onOpenProfileModal={() => setIsProfileModalOpen(true)}
-        />
-
-        {/* 2. Columna Central Principal */}
-        <main className="flex-1 min-w-0">
-          
-          {activeTab === 'feed' && (
-            <AnnouncementFeed
-              announcements={announcements}
-              documents={documents}
-              role={role}
-              isAdminLoggedIn={isAdminLoggedIn}
-              canPublish={canPublish}
-              userBranch={userBranch}
-              isDirectBranchLink={isDirectBranchLink}
-              onOpenBranchPicker={isAdminLoggedIn ? () => setIsBranchPickerOpen(true) : undefined}
-              onNavigateTab={setActiveTab}
-              onLike={toggleLikeAnnouncement}
-              onComment={handleAddComment}
-              onEditAnnouncement={handleEditAnnouncement}
-              onDeleteAnnouncement={deleteAnnouncement}
-              onOpenNewModal={handleOpenNewAnnouncement}
-              globalSearch={globalSearch}
-              setGlobalSearch={setGlobalSearch}
-              highlightedId={highlightedItemId}
-              userName={userName}
-              onSaveUserName={handleSaveUserName}
-              onOpenProfileModal={() => setIsProfileModalOpen(true)}
+        onEditName={() => setNameOpen(true)}
+        onLogout={() => void backend.logout()}
+      >
+        <div className={place.tab === 'feed' ? 'grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]' : ''}>
+          <main className="min-w-0">
+            {place.tab === 'feed' && (
+              <AnnouncementFeed
+                announcements={data.announcements}
+                loading={data.loading.announcements}
+                failed={data.failed.announcements}
+                isAdmin={isAdmin}
+                search={search}
+                highlightedId={place.id}
+                userName={userName}
+                onSaveName={saveName}
+                onLike={data.toggleLike}
+                onComment={comment}
+                onNew={() => setAnnouncement({ item: null })}
+                onEdit={(item) => setAnnouncement({ item })}
+                onDelete={deleteAnnouncement}
+              />
+            )}
+            {place.tab === 'documents' && (
+              <DocumentsView
+                documents={data.documents}
+                loading={data.loading.documents}
+                failed={data.failed.documents}
+                isAdmin={isAdmin}
+                search={search}
+                highlightedId={place.id}
+                onOpen={data.openDocument}
+                describeError={data.describeError}
+                onDownloaded={data.countDownload}
+                onNew={() => setDoc({ item: null })}
+                onEdit={(item) => setDoc({ item })}
+                onDelete={(d) => askDelete(d.title, () => data.deleteDocument(d.id))}
+                notify={notify}
+              />
+            )}
+            {place.tab === 'celebrations' && (
+              <CelebrationsView
+                celebrations={data.celebrations}
+                loading={data.loading.celebrations}
+                failed={data.failed.celebrations}
+                canPublish={isAdmin}
+                onSendGreeting={data.sendGreeting}
+                onNewCelebration={() => setCelebration({ item: null })}
+                onEditCelebration={(item) => setCelebration({ item })}
+                onDeleteCelebration={data.deleteCelebration}
+                globalSearch={search}
+                setGlobalSearch={setSearch}
+                userName={userName}
+                onSaveUserName={saveName}
+                userBranch={branch}
+              />
+            )}
+            {place.tab === 'admin' && isAdmin && (
+              <AdminDashboard
+                companyInfo={data.company}
+                announcements={data.announcements}
+                documents={data.documents}
+                celebrations={data.celebrations}
+                onUpdateCompanyInfo={data.saveCompany}
+                onNavigateTab={(tab) => go(tab as Tab)}
+                onNewAnnouncement={() => setAnnouncement({ item: null })}
+                onEditAnnouncement={(item) => setAnnouncement({ item })}
+                onDeleteAnnouncement={deleteAnnouncement}
+                onAddComment={comment}
+                onNewDocument={(target) => setDoc({ item: null, branch: target })}
+                onNewCelebration={() => setCelebration({ item: null })}
+              />
+            )}
+          </main>
+          {place.tab === 'feed' && (
+            <RightRail
+              celebrations={data.celebrations}
+              documents={data.documents}
+              email={data.company.contactHrEmail}
+              onCelebrations={() => go('celebrations')}
+              onDocument={(id) => go('documents', id)}
             />
           )}
+        </div>
+      </Layout>
 
-          {activeTab === 'documents' && (
-            <DocumentsView
-              documents={documents}
-              role={role}
-              isAdminLoggedIn={isAdminLoggedIn}
-              userBranch={userBranch}
-              setUserBranch={handleSelectBranch}
-              isDirectBranchLink={isDirectBranchLink}
-              canPublish={canPublish}
-              onDownload={incrementDocumentDownload}
-              onEditDocument={handleEditDocument}
-              onDeleteDocument={deleteDocument}
-              onOpenNewModal={() => handleOpenNewDocument()}
-              globalSearch={globalSearch}
-              setGlobalSearch={setGlobalSearch}
-              highlightedId={highlightedItemId}
-            />
-          )}
-
-          {activeTab === 'celebrations' && (
-            <CelebrationsView
-              celebrations={celebrations}
-              role={role}
-              canPublish={canPublish}
-              onSendGreeting={sendGreeting}
-              onNewCelebration={handleOpenNewCelebration}
-              onOpenNewModal={handleOpenNewCelebration}
-              onEditCelebration={handleEditCelebration}
-              onDeleteCelebration={deleteCelebration}
-              globalSearch={globalSearch}
-              setGlobalSearch={setGlobalSearch}
-              userName={userName}
-              onSaveUserName={handleSaveUserName}
-              userBranch={userBranch}
-            />
-          )}
-
-          {activeTab === 'admin' && (
-            <AdminDashboard
-              companyInfo={companyInfo}
-              announcements={announcements}
-              documents={documents}
-              celebrations={celebrations}
-              canPublish={canPublish}
-              onUpdateCompanyInfo={setCompanyInfo}
-              onNavigateTab={setActiveTab}
-              onNewAnnouncement={handleOpenNewAnnouncement}
-              onEditAnnouncement={handleEditAnnouncement}
-              onDeleteAnnouncement={deleteAnnouncement}
-              onAddComment={handleAddComment}
-              onNewDocument={() => handleOpenNewDocument()}
-              onNewCelebration={handleOpenNewCelebration}
-              onNewDocumentForBranch={handleOpenNewDocument}
-            />
-          )}
-
-        </main>
-
-        {/* 3. Columna Derecha (Rail, ~280px) */}
-        <RightRail
-          celebrations={celebrations}
-          documents={documents}
-          announcements={announcements}
-          userBranch={userBranch}
-          onNavigateTab={setActiveTab}
-          onDownloadDocument={incrementDocumentDownload}
-          onSendGreeting={sendGreeting}
-          userName={userName}
-        />
-      </div>
-
-      {/* Auth Modal */}
-      <AdminLoginModal
-        isOpen={isLoginModalOpen}
-        onClose={() => setIsLoginModalOpen(false)}
-        onLogin={handleLogin}
-      />
-
-      {/* Branch Selector Modal (Initial Setup or Admin Audit) */}
-      <BranchSelectorModal
-        isOpen={isBranchPickerOpen}
-        onClose={hasConfiguredBranch || isAdminLoggedIn ? () => setIsBranchPickerOpen(false) : undefined}
-        currentBranch={userBranch}
-        onSelectBranch={handleSelectBranch}
-        isInitialSetup={!hasConfiguredBranch}
-        documents={documents}
-        announcements={announcements}
-      />
-
-      {/* Editor Modals */}
       <AnnouncementEditorModal
-        isOpen={isAnnouncementModalOpen}
-        onClose={() => setIsAnnouncementModalOpen(false)}
-        onSave={saveAnnouncement}
-        editingAnnouncement={editingAnnouncement}
+        isOpen={!!announcement}
+        onClose={() => setAnnouncement(null)}
+        onSave={data.saveAnnouncement}
+        editingAnnouncement={announcement?.item ?? null}
       />
-
       <DocumentEditorModal
-        isOpen={isDocumentModalOpen}
-        onClose={() => setIsDocumentModalOpen(false)}
-        onSave={saveDocument}
-        editingDocument={editingDocument}
+        isOpen={!!doc}
+        onClose={() => setDoc(null)}
+        onSave={data.saveDocument}
+        editingDocument={doc?.item ?? null}
+        defaultBranch={doc?.branch}
       />
-
       <CelebrationEditorModal
-        isOpen={isCelebrationModalOpen}
-        onClose={() => setIsCelebrationModalOpen(false)}
-        onSave={saveCelebration}
-        editingCelebration={editingCelebration}
+        isOpen={!!celebration}
+        onClose={() => setCelebration(null)}
+        onSave={data.saveCelebration}
+        editingCelebration={celebration?.item ?? null}
       />
+      {nameOpen && <UserProfileModal currentName={userName} onClose={() => setNameOpen(false)} onSaveName={saveName} />}
 
-      {/* Collaborator Profile Identification Modal */}
-      <UserProfileModal
-        isOpen={isProfileModalOpen}
-        onClose={() => setIsProfileModalOpen(false)}
-        currentName={userName}
-        userBranch={userBranch}
-        onSaveName={handleSaveUserName}
-      />
-
-      {/* Floating Push Notification Banner for Mobile & Desktop */}
-      <PushNotificationBanner
-        userBranch={userBranch}
-        userName={userName}
-      />
-
-      </div>
-    </div>
+      {deleting && (
+        <Dialog title={`¿Eliminar “${deleting.title}”?`} onClose={() => setDeleting(null)}>
+          <p className="text-sm text-slate-600">Deja de verse en todas las sucursales y no se puede recuperar.</p>
+          <div className="mt-6 flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeleting(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                void deleting.confirm();
+                setDeleting(null);
+              }}
+            >
+              Eliminar
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      <Toast toast={toast} onClose={() => setToast(null)} />
+    </>
   );
 }

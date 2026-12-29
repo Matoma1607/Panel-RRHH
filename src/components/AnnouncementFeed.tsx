@@ -1,806 +1,286 @@
-import React, { useState, useEffect } from 'react';
-import { Announcement, CategoryType, UserRole, BranchName, DocumentItem, ALL_BRANCHES } from '../types';
-import {
-  Pin,
-  Heart,
-  MessageSquare,
-  Plus,
-  Trash2,
-  Edit3,
-  Calendar,
-  User,
-  Share2,
-  Send,
-  Sparkles,
-  Search,
-  Filter,
-  Check,
-  Link as LinkIcon,
-  Building2,
-  MapPin,
-  Lock,
-  Globe,
-  X,
-  ChevronDown,
-  ChevronUp,
-  AlertCircle,
-  Megaphone,
-  FileText,
-  Cake,
-  Radio,
-  ExternalLink
-} from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Heart, MapPin, MessageSquare, Pencil, Pin, Plus, Share2, Trash2 } from 'lucide-react';
+import { ALL_BRANCHES, type Announcement, type BranchName, type CategoryType } from '../types';
+import { formatDate } from '../utils/dates';
 import { ShareModal } from './modals/ShareModal';
-import { BranchBanner } from './BranchBanner';
+import { Button, cx, EmptyState, IconButton, LoadError, Skeleton } from './ui';
 
-interface AnnouncementFeedProps {
-  announcements: Announcement[];
-  documents?: DocumentItem[];
-  role: UserRole;
-  canPublish?: boolean;
-  activeArea?: string;
-  activeEmployeeName?: string;
-  userBranch?: BranchName;
-  isDirectBranchLink?: boolean;
-  onOpenBranchPicker?: () => void;
-  onNavigateTab?: (tab: string) => void;
-  searchFilter?: string;
-  globalSearch?: string;
-  setGlobalSearch?: (s: string) => void;
-  highlightedId?: string | null;
-  userName?: string;
-  onSaveUserName?: (name: string) => void;
-  onOpenProfileModal?: () => void;
-  onLike: (id: string) => void;
-  onAddComment?: (id: string, text: string, authorName?: string) => void;
-  onComment?: (id: string, text: string, authorName?: string) => void;
-  onNewAnnouncement?: () => void;
-  onOpenNewModal?: () => void;
-  onEditAnnouncement?: (announcement: Announcement) => void;
-  onDeleteAnnouncement?: (id: string) => void;
-  employees?: any[];
-  isAdminLoggedIn?: boolean;
-}
+const CATEGORIES = ['Todos', 'Urgente', 'General', 'Eventos', 'Políticas'] as const;
 
-const CATEGORIES: { label: string; value: CategoryType | 'Todos' }[] = [
-  { label: 'Todos', value: 'Todos' },
-  { label: 'Políticas', value: 'Políticas' },
-  { label: 'Eventos', value: 'Eventos' },
-  { label: 'General', value: 'General' },
-  { label: 'Urgente', value: 'Urgente' },
-];
+const TAG: Record<CategoryType, string> = {
+  Urgente: 'bg-clay text-white',
+  Eventos: 'bg-pink-100 text-pink-700',
+  General: 'bg-teal-100 text-teal-800',
+  Políticas: 'bg-slate-200 text-slate-800',
+};
 
-export const AnnouncementFeed: React.FC<AnnouncementFeedProps> = ({
-  announcements,
-  documents = [],
-  role,
-  canPublish = role === 'admin',
-  activeArea,
-  userBranch,
-  isDirectBranchLink = false,
-  onOpenBranchPicker,
-  onNavigateTab,
-  searchFilter,
-  globalSearch,
-  setGlobalSearch,
-  highlightedId,
-  userName,
-  onSaveUserName,
-  onOpenProfileModal,
-  onLike,
-  onAddComment,
-  onComment,
-  onNewAnnouncement,
-  onOpenNewModal,
-  onEditAnnouncement,
-  onDeleteAnnouncement,
-  isAdminLoggedIn = false,
-}) => {
-  const [selectedCategory, setSelectedCategory] = useState<CategoryType | 'Todos'>('Todos');
-  const [openCommentFor, setOpenCommentFor] = useState<string | null>(null);
-  const [expandedCompactId, setExpandedCompactId] = useState<string | null>(null);
-  const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
-  const [inlineCommentNames, setInlineCommentNames] = useState<Record<string, string>>({});
-  const [nameErrorFor, setNameErrorFor] = useState<string | null>(null);
-  const [sharingAnnouncement, setSharingAnnouncement] = useState<Announcement | null>(null);
-
-  // Admin branch audit filter
-  const [adminBranchFilter, setAdminBranchFilter] = useState<'Todas' | 'Auditar' | BranchName>('Auditar');
-
-  const handleCommentFn = onAddComment || onComment;
-  const handleNewAnnouncementFn = onNewAnnouncement || onOpenNewModal;
-
-  useEffect(() => {
-    if (highlightedId) {
-      const element = document.getElementById(`announcement-${highlightedId}`);
-      if (element) {
-        setTimeout(() => {
-          element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }, 200);
-      }
-    }
-  }, [highlightedId]);
-
-  const effectiveFilter = (searchFilter || globalSearch || '').toLowerCase();
-
-  // Effective branch for filtering
-  const effectiveAuditedBranch = isAdminLoggedIn
-    ? (adminBranchFilter === 'Todas' ? 'Todas' : (adminBranchFilter === 'Auditar' ? (userBranch || 'Todas') : adminBranchFilter))
-    : userBranch;
-
-  const filtered = announcements.filter((item) => {
-    if (effectiveAuditedBranch && effectiveAuditedBranch !== 'Todas') {
-      if (item.targetBranch && item.targetBranch !== 'Todas' && item.targetBranch !== effectiveAuditedBranch) {
-        return false;
-      }
-    }
-
-    const matchesCategory = selectedCategory === 'Todos' || item.category === selectedCategory;
-    const matchesSearch =
-      !effectiveFilter ||
-      (item.title || '').toLowerCase().includes(effectiveFilter) ||
-      (item.content || '').toLowerCase().includes(effectiveFilter) ||
-      (item.category || '').toLowerCase().includes(effectiveFilter) ||
-      (item.targetBranch || '').toLowerCase().includes(effectiveFilter);
-    return matchesCategory && matchesSearch;
-  });
-
-  // Separate: If highlightedId matches an item, make that the primary card;
-  // otherwise, the first pinned announcement; or if none pinned, the newest announcement (first item in filtered)
-  const highlightedItem = highlightedId ? filtered.find((item) => item.id === highlightedId) : null;
-  const pinnedAnnouncements = filtered.filter((item) => item.pinned);
-  const unpinnedAnnouncements = filtered.filter((item) => !item.pinned);
-
-  const primaryAnnouncement = highlightedItem
-    ? highlightedItem
-    : (pinnedAnnouncements.length > 0
-        ? pinnedAnnouncements[0]
-        : (filtered.length > 0 ? filtered[0] : null));
-
-  // The rest will be rendered as compact cards
-  const compactAnnouncements = primaryAnnouncement
-    ? filtered.filter((item) => item.id !== primaryAnnouncement.id)
-    : [];
-
-  const handleCommentSubmit = (id: string) => {
-    const text = (commentInputs[id] || '').trim();
-    if (!text) return;
-
-    let authorName: string;
-    if (isAdminLoggedIn || role === 'admin') {
-      authorName = 'RRHH SOLMAR';
-    } else {
-      const explicitName = (inlineCommentNames[id] !== undefined ? inlineCommentNames[id] : (userName || '')).trim();
-      if (!explicitName && !userName) {
-        setNameErrorFor(id);
-        return;
-      }
-      const effectiveName = explicitName || userName || 'Colaborador';
-      if (onSaveUserName && explicitName && explicitName !== userName) {
-        onSaveUserName(effectiveName);
-      }
-      authorName = userBranch ? `${effectiveName} (${userBranch})` : effectiveName;
-    }
-
-    if (handleCommentFn) {
-      handleCommentFn(id, text, authorName);
-      setCommentInputs((prev) => ({ ...prev, [id]: '' }));
-      setNameErrorFor(null);
-    }
-  };
-
-  // Helper for Category Tag Styles
-  const getCategoryTheme = (cat: CategoryType) => {
-    switch (cat) {
-      case 'Urgente':
-        return {
-          badge: 'bg-[#c5622f]/10 text-[#c5622f] border-[#c5622f]/30',
-          chipActive: 'bg-[#c5622f] text-white border-[#c5622f]',
-          icon: AlertCircle,
-          iconColor: 'text-[#c5622f]',
-          bgIcon: 'bg-[#c5622f]/10',
-        };
-      case 'Eventos':
-        return {
-          badge: 'bg-[#a98a3f]/10 text-[#a98a3f] border-[#a98a3f]/30',
-          chipActive: 'bg-[#a98a3f] text-white border-[#a98a3f]',
-          icon: Cake,
-          iconColor: 'text-[#a98a3f]',
-          bgIcon: 'bg-[#a98a3f]/10',
-        };
-      case 'Políticas':
-        return {
-          badge: 'bg-blue-50 text-blue-700 border-blue-200',
-          chipActive: 'bg-blue-800 text-white border-blue-800',
-          icon: FileText,
-          iconColor: 'text-blue-700',
-          bgIcon: 'bg-blue-50',
-        };
-      case 'General':
-      default:
-        return {
-          badge: 'bg-[#1c3d34]/10 text-[#1c3d34] border-[#1c3d34]/30',
-          chipActive: 'bg-[#0f2620] text-white border-[#0f2620]',
-          icon: Radio,
-          iconColor: 'text-[#1c3d34]',
-          bgIcon: 'bg-[#1c3d34]/10',
-        };
-    }
-  };
-
-  // Helper to extract bullet points from text
-  const extractBulletPoints = (text: string) => {
-    const lines = text.split('\n');
-    const bullets: string[] = [];
-    const regularLines: string[] = [];
-
-    lines.forEach((line) => {
-      const trimmed = line.trim();
-      if (trimmed.startsWith('•') || trimmed.startsWith('-') || trimmed.startsWith('*') || /^\d+\./.test(trimmed)) {
-        bullets.push(trimmed.replace(/^[•\-*]\s*|^\d+\.\s*/, ''));
-      } else if (trimmed) {
-        regularLines.push(trimmed);
-      }
-    });
-
-    return {
-      bullets,
-      mainText: regularLines.join('\n\n')
-    };
-  };
-
-  // Spanish formatted date
-  const todayFormatted = new Intl.DateTimeFormat('es-AR', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(new Date());
-
-  const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-  return (
-    <div className="space-y-3.5">
-      
-      {/* 1. Banner Compacto de Sucursal Asignada (En una sola línea horizontal) */}
-      {userBranch && (
-        <BranchBanner
-          userBranch={userBranch}
-          documents={documents}
-          announcements={announcements}
-          isDirectLink={isDirectBranchLink}
-          isAdminLoggedIn={isAdminLoggedIn}
-          onNavigateTab={onNavigateTab || (() => {})}
-          onOpenBranchPicker={onOpenBranchPicker}
-        />
-      )}
-
-      {/* Admin Audit Selector (Si es admin) */}
-      {isAdminLoggedIn && (
-        <div className="bg-white px-3.5 py-2 rounded-lg border border-[#dbe2dc] flex items-center justify-between gap-2 shadow-2xs">
-          <div className="flex items-center gap-2 min-w-0">
-            <Building2 className="w-3.5 h-3.5 text-[#1c3d34] shrink-0" />
-            <span className="text-xs font-bold text-[#0f2620] truncate">
-              Auditoría RRHH:
-            </span>
-            <span className="text-[11px] text-slate-500 truncate hidden sm:inline">
-              {effectiveAuditedBranch === 'Todas'
-                ? 'Viendo todas las sedes'
-                : `Simulando vista de ${effectiveAuditedBranch}`}
-            </span>
-          </div>
-          <select
-            value={adminBranchFilter === 'Auditar' ? (userBranch || 'Todas') : adminBranchFilter}
-            onChange={(e) => setAdminBranchFilter(e.target.value as any)}
-            className="px-2.5 py-1 bg-[#eef1ee] border border-[#dbe2dc] rounded-md text-xs font-bold text-[#0f2620] focus:outline-none cursor-pointer"
-          >
-            <option value="Todas">🌐 Todas las Sucursales</option>
-            {ALL_BRANCHES.map((b) => (
-              <option key={b} value={b}>
-                📍 {b} {userBranch === b ? '(Asignada)' : ''}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-
-      {/* 2. Saludo "¡Hola de nuevo!" + Fecha del día y Contador de novedades */}
-      <div className="bg-white rounded-lg border border-[#dbe2dc] p-3.5 sm:p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg sm:text-xl font-bold text-[#0f2620] tracking-tight">
-              ¡Hola de nuevo{userName ? `, ${userName}` : ''}!
-            </h2>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#1c3d34]/10 text-[#1c3d34] border border-[#1c3d34]/20">
-              {filtered.length} {filtered.length === 1 ? 'comunicado' : 'comunicados'}
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {capitalize(todayFormatted)} • Tienes novedades oficiales de la empresa para hoy.
-          </p>
-        </div>
-
-        {canPublish && (
-          <button
-            type="button"
-            onClick={handleNewAnnouncementFn}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#0f2620] hover:bg-[#1c3d34] text-white font-bold text-xs rounded-md shadow-2xs transition-colors shrink-0 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Nuevo Comunicado</span>
-          </button>
+export const FilterChips = <T extends string>({ options, value, onChange }: { options: readonly T[]; value: T; onChange: (v: T) => void }) => (
+  <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
+    {options.map((o) => (
+      <button
+        key={o}
+        type="button"
+        aria-pressed={value === o}
+        onClick={() => onChange(o)}
+        className={cx(
+          'h-10 shrink-0 rounded-full border px-4 text-sm font-medium transition-colors',
+          value === o ? 'border-brand bg-brand text-white' : 'border-line bg-white text-slate-700 hover:border-slate-400'
         )}
-      </div>
+      >
+        {o}
+      </button>
+    ))}
+  </div>
+);
 
-      {/* 3. Fila de Filtros Tipo Chips */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
-        {CATEGORIES.map((cat) => {
-          const isSelected = selectedCategory === cat.value;
-          const theme = cat.value !== 'Todos' ? getCategoryTheme(cat.value) : null;
+export const BranchFilter = ({ value, onChange }: { value: 'Todas' | BranchName; onChange: (v: 'Todas' | BranchName) => void }) => (
+  <label className="flex items-center gap-2 text-sm text-slate-700">
+    Ver como
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value as BranchName)}
+      className="h-10 min-w-0 rounded-lg border border-line bg-white px-3 text-sm font-medium text-ink"
+    >
+      <option value="Todas">Todas las sucursales</option>
+      {ALL_BRANCHES.map((b) => (
+        <option key={b}>{b}</option>
+      ))}
+    </select>
+  </label>
+);
 
-          let activeClass = 'bg-[#0f2620] text-white border-[#0f2620]';
-          if (isSelected && theme) {
-            activeClass = theme.chipActive;
-          }
+export const visibleFor = (target: string | undefined, branch: 'Todas' | BranchName) =>
+  branch === 'Todas' || !target || target === 'Todas' || target === branch;
 
-          return (
-            <button
-              key={cat.value}
-              type="button"
-              onClick={() => setSelectedCategory(cat.value)}
-              className={`px-3 py-1.5 rounded-md text-xs font-bold whitespace-nowrap transition-all border cursor-pointer ${
-                isSelected
-                  ? `${activeClass} shadow-2xs`
-                  : 'bg-white text-slate-700 border-[#dbe2dc] hover:bg-[#eef1ee]'
-              }`}
-            >
-              {cat.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Banner de Búsqueda activa (si existe término) */}
-      {effectiveFilter && (
-        <div className="flex items-center justify-between px-3 py-2 bg-[#1c3d34]/10 border border-[#1c3d34]/20 rounded-md text-xs text-[#0f2620]">
-          <div className="flex items-center gap-2">
-            <Search className="w-3.5 h-3.5 text-[#1c3d34]" />
-            <span>
-              Filtrando por: <strong>"{globalSearch || searchFilter}"</strong> ({filtered.length} resultados)
-            </span>
-          </div>
-          {setGlobalSearch && (
-            <button
-              type="button"
-              onClick={() => setGlobalSearch('')}
-              className="text-[11px] font-bold text-[#1c3d34] hover:underline cursor-pointer"
-            >
-              Quitar filtro
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Estado Vacío */}
-      {filtered.length === 0 && (
-        <div className="p-8 text-center bg-white rounded-lg border border-[#dbe2dc] shadow-2xs">
-          <p className="text-sm font-bold text-[#0f2620]">No hay comunicados para mostrar</p>
-          <p className="text-xs text-slate-500 mt-1">
-            {effectiveFilter ? 'Prueba borrando la búsqueda.' : 'No hay publicaciones en esta categoría.'}
-          </p>
-        </div>
-      )}
-
-      {/* 4. FEED DE NOVEDADES: 
-          - Tarjeta Principal Completa (Fijada)
-          - Seguido de 2-3 Tarjetas Compactas en una sola línea
-      */}
-      {primaryAnnouncement && (
-        <div className="space-y-3">
-          
-          {/* ======================================================== */}
-          {/* TARJETA PRINCIPAL COMPLETA (Fijada / Destacada)          */}
-          {/* ======================================================== */}
-          {(() => {
-            const item = primaryAnnouncement;
-            const theme = getCategoryTheme(item.category);
-            const { bullets, mainText } = extractBulletPoints(item.content);
-            const isHighlighted = highlightedId === item.id;
-
-            return (
-              <article
-                id={`announcement-${item.id}`}
-                className={`bg-white rounded-lg border transition-all shadow-2xs overflow-hidden ${
-                  isHighlighted
-                    ? 'border-[#1c3d34] ring-2 ring-[#1c3d34]/20'
-                    : 'border-[#dbe2dc]'
-                }`}
-              >
-                {/* Accent top line */}
-                <div className={`w-full h-1 ${item.category === 'Urgente' ? 'bg-[#c5622f]' : (item.category === 'Eventos' ? 'bg-[#a98a3f]' : 'bg-[#0f2620]')}`} />
-
-                <div className="p-4 sm:p-5 space-y-3">
-                  
-                  {/* Top Header: Tag de categoría + Fijado + Metadatos */}
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className={`px-2.5 py-0.5 rounded text-[11px] font-bold border uppercase ${theme.badge}`}>
-                        {item.category}
-                      </span>
-
-                      {item.pinned && (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-[#eef1ee] text-[#0f2620] border border-[#dbe2dc] flex items-center gap-1">
-                          <Pin className="w-2.5 h-2.5 fill-[#0f2620]" />
-                          <span>Fijado</span>
-                        </span>
-                      )}
-
-                      {item.targetBranch && item.targetBranch !== 'Todas' && (
-                        <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-[#eef1ee] text-[#1c3d34] border border-[#dbe2dc] flex items-center gap-1">
-                          <MapPin className="w-2.5 h-2.5" />
-                          <span>{item.targetBranch.replace('Solmar ', '')}</span>
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2 text-xs text-slate-400 font-medium">
-                      <span>{item.date}</span>
-                      {canPublish && (
-                        <div className="flex items-center gap-1 pl-2 border-l border-slate-200">
-                          <button
-                            type="button"
-                            onClick={() => onEditAnnouncement?.(item)}
-                            className="p-1 text-slate-400 hover:text-[#0f2620] transition-colors cursor-pointer"
-                            title="Editar comunicado"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteAnnouncement?.(item.id)}
-                            className="p-1 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
-                            title="Eliminar comunicado"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Título Principal */}
-                  <h3 className="text-lg sm:text-xl font-bold text-[#0f2620] leading-snug">
-                    {item.title}
-                  </h3>
-
-                  {/* Texto principal */}
-                  <div className="text-slate-700 text-xs sm:text-sm leading-relaxed whitespace-pre-line">
-                    {mainText}
-                  </div>
-
-                  {/* Lista de Puntos Importantes (Viñetas Limpias) */}
-                  {bullets.length > 0 && (
-                    <div className="p-3 bg-[#eef1ee] rounded-md border border-[#dbe2dc] space-y-1.5 my-2">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#0f2620]">
-                        Puntos importantes:
-                      </p>
-                      <ul className="space-y-1">
-                        {bullets.map((point, idx) => (
-                          <li key={idx} className="text-xs text-slate-700 flex items-start gap-2">
-                            <span className="text-[#1c3d34] font-bold text-sm leading-none">•</span>
-                            <span>{point}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {/* Imagen opcional si existe */}
-                  {item.imageUrl && (
-                    <div className="rounded-md overflow-hidden border border-[#dbe2dc] bg-slate-50 mt-2 max-h-96 flex items-center justify-center">
-                      <img
-                        src={item.imageUrl}
-                        alt={item.title}
-                        className="w-full max-h-96 object-contain rounded-md"
-                        loading="lazy"
-                      />
-                    </div>
-                  )}
-
-                  {/* Barra de Reacciones, Comentarios y Compartir */}
-                  <div className="pt-3 border-t border-[#dbe2dc] flex items-center justify-between gap-2 flex-wrap text-xs">
-                    <span className="text-slate-500 text-[11px]">
-                      Por: <strong className="text-[#0f2620]">{item.author}</strong>
-                    </span>
-
-                    <div className="flex items-center gap-1.5">
-                      {/* Like */}
-                      <button
-                        type="button"
-                        onClick={() => onLike(item.id)}
-                        className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer border ${
-                          item.likedBySession
-                            ? 'bg-rose-50 text-rose-600 border-rose-200'
-                            : 'bg-white hover:bg-[#eef1ee] text-slate-600 border-[#dbe2dc]'
-                        }`}
-                      >
-                        <Heart
-                          className={`w-3.5 h-3.5 ${
-                            item.likedBySession ? 'fill-rose-500 text-rose-500' : 'text-slate-400'
-                          }`}
-                        />
-                        <span>{item.likes}</span>
-                      </button>
-
-                      {/* Comentarios */}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOpenCommentFor(openCommentFor === item.id ? null : item.id)
-                        }
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold text-slate-600 hover:bg-[#eef1ee] bg-white border border-[#dbe2dc] transition-colors cursor-pointer"
-                      >
-                        <MessageSquare className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{item.comments.length}</span>
-                        <span className="hidden sm:inline">comentarios</span>
-                      </button>
-
-                      {/* Compartir */}
-                      <button
-                        type="button"
-                        onClick={() => setSharingAnnouncement(item)}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold text-[#1c3d34] bg-[#1c3d34]/10 hover:bg-[#1c3d34]/20 border border-[#1c3d34]/30 transition-colors cursor-pointer"
-                      >
-                        <Share2 className="w-3.5 h-3.5" />
-                        <span>Compartir</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Sección Expandida de Comentarios */}
-                  {openCommentFor === item.id && (
-                    <div className="pt-3 border-t border-[#dbe2dc] space-y-2.5 bg-[#eef1ee]/60 p-3 rounded-md">
-                      <h4 className="text-[11px] font-bold text-[#0f2620] uppercase tracking-wider">
-                        Comentarios ({item.comments.length})
-                      </h4>
-
-                      <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                        {item.comments.length === 0 ? (
-                          <p className="text-xs text-slate-400 italic py-1">
-                            Sé el primero en comentar este comunicado.
-                          </p>
-                        ) : (
-                          item.comments.map((c) => (
-                            <div key={c.id} className="p-2 bg-white rounded border border-[#dbe2dc] text-xs">
-                              <div className="flex items-center justify-between text-[10px] text-slate-400 mb-0.5">
-                                <strong className="text-[#0f2620] font-semibold">{c.authorName}</strong>
-                                <span>{c.date}</span>
-                              </div>
-                              <p className="text-slate-700">{c.text}</p>
-                            </div>
-                          ))
-                        )}
-                      </div>
-
-                      {/* Input de Comentario */}
-                      <div className="flex gap-2 pt-1">
-                        <input
-                          type="text"
-                          value={commentInputs[item.id] || ''}
-                          onChange={(e) =>
-                            setCommentInputs((prev) => ({ ...prev, [item.id]: e.target.value }))
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') handleCommentSubmit(item.id);
-                          }}
-                          placeholder={
-                            userName
-                              ? `Comentar como ${userName}...`
-                              : 'Escribe tu comentario...'
-                          }
-                          className="flex-1 px-3 py-1.5 bg-white text-xs rounded border border-[#dbe2dc] focus:border-[#1c3d34] focus:outline-none text-slate-800"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleCommentSubmit(item.id)}
-                          className="px-3 py-1.5 bg-[#0f2620] hover:bg-[#1c3d34] text-white text-xs font-bold rounded cursor-pointer transition-colors"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      {nameErrorFor === item.id && (
-                        <p className="text-[10px] text-rose-600">
-                          Por favor configura tu nombre antes de comentar.
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                </div>
-              </article>
-            );
-          })()}
-
-          {/* ======================================================== */}
-          {/* 2-3 TARJETAS COMPACTAS EN UNA SOLA LÍNEA HORIZONTAL       */}
-          {/* ======================================================== */}
-          {compactAnnouncements.length > 0 && (
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-bold text-[#0f2620]/70 uppercase tracking-wider">
-                  Otros Comunicados
-                </span>
-                <span className="text-[10px] text-slate-500">
-                  {compactAnnouncements.length} {compactAnnouncements.length === 1 ? 'publicación compacta' : 'publicaciones compactas'}
-                </span>
-              </div>
-
-              {compactAnnouncements.map((item) => {
-                const theme = getCategoryTheme(item.category);
-                const IconComponent = theme.icon;
-                const isExpanded = expandedCompactId === item.id;
-
-                return (
-                  <div
-                    key={item.id}
-                    className="bg-white rounded-lg border border-[#dbe2dc] overflow-hidden shadow-2xs transition-colors"
-                  >
-                    {/* Fila en una sola línea horizontal */}
-                    <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-[#eef1ee]/40 transition-colors">
-                      
-                      {/* Left: Ícono o Miniatura + Título + Metadatos */}
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        {item.imageUrl ? (
-                          <div
-                            onClick={() => setExpandedCompactId(isExpanded ? null : item.id)}
-                            className="w-9 h-9 rounded-md overflow-hidden border border-[#dbe2dc] shrink-0 bg-slate-100 cursor-pointer shadow-2xs"
-                            title="Ver imagen adjunta"
-                          >
-                            <img
-                              src={item.imageUrl}
-                              alt={item.title}
-                              className="w-full h-full object-cover"
-                              loading="lazy"
-                            />
-                          </div>
-                        ) : (
-                          <div className={`w-7 h-7 rounded-md ${theme.bgIcon} ${theme.iconColor} flex items-center justify-center shrink-0`}>
-                            <IconComponent className="w-3.5 h-3.5" />
-                          </div>
-                        )}
-
-                        <div className="min-w-0 flex-1 flex items-center gap-2 flex-wrap sm:flex-nowrap">
-                          <p
-                            onClick={() => setExpandedCompactId(isExpanded ? null : item.id)}
-                            className="text-xs sm:text-sm font-bold text-[#0f2620] truncate cursor-pointer hover:underline"
-                            title={item.title}
-                          >
-                            {item.title}
-                          </p>
-
-                          <div className="flex items-center gap-1.5 shrink-0 text-[10px]">
-                            <span className={`px-1.5 py-0.2 rounded font-bold uppercase border ${theme.badge}`}>
-                              {item.category}
-                            </span>
-                            <span className="text-slate-400">• {item.date}</span>
-                            {item.targetBranch && item.targetBranch !== 'Todas' && (
-                              <span className="text-slate-500 hidden md:inline">
-                                • {item.targetBranch.replace('Solmar ', '')}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Right: Acción / Expandir */}
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {canPublish && (
-                          <div className="flex items-center gap-1 pr-1.5 border-r border-[#dbe2dc]">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onEditAnnouncement?.(item);
-                              }}
-                              className="p-1 text-slate-400 hover:text-[#0f2620] transition-colors cursor-pointer"
-                              title="Editar comunicado"
-                            >
-                              <Edit3 className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onDeleteAnnouncement?.(item.id);
-                              }}
-                              className="p-1 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
-                              title="Eliminar comunicado"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          </div>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => setExpandedCompactId(isExpanded ? null : item.id)}
-                          className="px-2.5 py-1 rounded text-[11px] font-bold text-[#1c3d34] hover:bg-[#eef1ee] border border-transparent hover:border-[#dbe2dc] transition-colors cursor-pointer flex items-center gap-1"
-                        >
-                          <span>{isExpanded ? 'Ocultar' : 'Leer'}</span>
-                          {isExpanded ? (
-                            <ChevronUp className="w-3 h-3" />
-                          ) : (
-                            <ChevronDown className="w-3 h-3" />
-                          )}
-                        </button>
-                      </div>
-
-                    </div>
-
-                    {/* Vista Expandida Inline al presionar "Leer" */}
-                    {isExpanded && (
-                      <div className="px-4 pb-4 pt-2 border-t border-[#dbe2dc]/70 bg-[#eef1ee]/30 space-y-3 text-xs animate-in fade-in">
-                        <p className="text-slate-700 leading-relaxed whitespace-pre-line">
-                          {item.content}
-                        </p>
-
-                        {/* Imagen adjunta en comunicado compacto expandido */}
-                        {item.imageUrl && (
-                          <div className="rounded-md overflow-hidden border border-[#dbe2dc] max-h-80 bg-slate-100 my-2">
-                            <img
-                              src={item.imageUrl}
-                              alt={item.title}
-                              className="w-full h-full object-contain max-h-80 bg-slate-50"
-                              loading="lazy"
-                            />
-                          </div>
-                        )}
-
-                        <div className="flex items-center justify-between pt-2 border-t border-[#dbe2dc] text-[11px]">
-                          <span className="text-slate-500">
-                            Por: <strong className="text-[#0f2620]">{item.author}</strong>
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => onLike(item.id)}
-                              className="flex items-center gap-1 text-slate-600 hover:text-rose-600 cursor-pointer"
-                            >
-                              <Heart className="w-3 h-3" />
-                              <span>{item.likes}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setSharingAnnouncement(item)}
-                              className="flex items-center gap-1 text-[#1c3d34] font-bold hover:underline cursor-pointer"
-                            >
-                              <Share2 className="w-3 h-3" />
-                              <span>Compartir</span>
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-        </div>
-      )}
-
-      {/* Modal de Compartir */}
-      {sharingAnnouncement && (
-        <ShareModal
-          isOpen={true}
-          onClose={() => setSharingAnnouncement(null)}
-          item={sharingAnnouncement}
-          type="announcement"
-        />
-      )}
-
+/** Texto con párrafos y viñetas en el mismo orden en que se escribió. */
+function Body({ text }: { text: string }) {
+  const blocks: { bullets: boolean; lines: string[] }[] = [];
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line) {
+      blocks.push({ bullets: false, lines: [] });
+      continue;
+    }
+    const bullet = line.match(/^[•·\-*]\s+(.*)/);
+    const last = blocks[blocks.length - 1];
+    if (last?.lines.length && last.bullets === Boolean(bullet)) last.lines.push(bullet?.[1] ?? line);
+    else blocks.push({ bullets: Boolean(bullet), lines: [bullet?.[1] ?? line] });
+  }
+  return (
+    <div className="space-y-3 text-[0.9375rem] leading-relaxed text-slate-800">
+      {blocks
+        .filter((b) => b.lines.length)
+        .map((b, i) =>
+          b.bullets ? (
+            <ul key={i} className="list-disc space-y-1 pl-5 marker:text-teal-600">
+              {b.lines.map((l, j) => (
+                <li key={j}>{l}</li>
+              ))}
+            </ul>
+          ) : (
+            <p key={i} className="break-words whitespace-pre-line">
+              {b.lines.join('\n')}
+            </p>
+          )
+        )}
     </div>
   );
-};
+}
+
+function Comments({ item, userName, isAdmin, onComment, onSaveName }: { item: Announcement } & Pick<Props, 'userName' | 'isAdmin' | 'onComment' | 'onSaveName'>) {
+  const [text, setText] = useState('');
+  const [name, setName] = useState(userName);
+  const [sending, setSending] = useState(false);
+  const input = 'h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:outline-2 focus:outline-teal-600';
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!text.trim() || sending) return;
+    if (!isAdmin && name.trim() !== userName) onSaveName(name);
+    setSending(true);
+    if (await onComment(item.id, text, name.trim())) setText('');
+    setSending(false);
+  };
+
+  return (
+    <div className="border-t border-line bg-canvas px-5 py-4 sm:px-6">
+      {item.comments.length === 0 && <p className="text-sm text-slate-600">Todavía no hay comentarios.</p>}
+      <ul className="space-y-4">
+        {item.comments.map((c) => (
+          <li key={c.id}>
+            <p className="text-xs text-slate-600">
+              <strong className="font-semibold text-ink">{c.authorName}</strong>
+              <span className="ml-2">{formatDate(c.date)}</span>
+            </p>
+            <p className="mt-0.5 text-sm break-words">{c.text}</p>
+          </li>
+        ))}
+      </ul>
+      <form onSubmit={submit} className="mt-4 flex flex-col gap-2 sm:flex-row">
+        {!isAdmin && !userName && (
+          <input aria-label="Tu nombre" placeholder="Tu nombre" required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} className={cx(input, 'sm:w-40')} />
+        )}
+        <input
+          aria-label="Comentario"
+          placeholder={isAdmin ? 'Responder como RRHH' : 'Escribí un comentario'}
+          required
+          maxLength={1000}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className={cx(input, 'sm:flex-1')}
+        />
+        <Button type="submit" disabled={sending} className="h-11">
+          {sending ? 'Enviando…' : 'Comentar'}
+        </Button>
+      </form>
+    </div>
+  );
+}
+
+function AnnouncementCard({ item, highlighted, ...p }: { item: Announcement; highlighted: boolean } & Props) {
+  const long = item.content.length > 420;
+  const [expanded, setExpanded] = useState(highlighted || !long);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const action = 'inline-flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium text-slate-700 hover:bg-canvas';
+
+  return (
+    <article
+      id={`announcement-${item.id}`}
+      className={cx('scroll-mt-20 overflow-hidden rounded-xl border bg-white', highlighted ? 'border-teal-600 ring-2 ring-teal-200' : 'border-line')}
+    >
+      <div className="p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-600">
+            <span className={cx('rounded-full px-2.5 py-0.5 font-semibold', TAG[item.category] ?? TAG.General)}>{item.category}</span>
+            {item.pinned && (
+              <span className="inline-flex items-center gap-1 font-medium text-ink">
+                <Pin className="size-3.5" /> Fijado
+              </span>
+            )}
+            {item.targetBranch && item.targetBranch !== 'Todas' && (
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="size-3.5" /> {item.targetBranch}
+              </span>
+            )}
+            <time>{formatDate(item.date)}</time>
+          </div>
+          {p.isAdmin && (
+            <div className="-mt-2 -mr-2 flex">
+              <IconButton label="Editar comunicado" onClick={() => p.onEdit(item)}>
+                <Pencil className="size-4" />
+              </IconButton>
+              <IconButton label="Eliminar comunicado" onClick={() => p.onDelete(item)} className="hover:text-red-700">
+                <Trash2 className="size-4" />
+              </IconButton>
+            </div>
+          )}
+        </div>
+        <h3 className="mt-3 mb-3 text-xl leading-snug font-semibold text-balance">{item.title}</h3>
+        <div className={cx(!expanded && 'max-h-36 overflow-hidden [mask-image:linear-gradient(#000_55%,transparent)]')}>
+          <Body text={item.content} />
+        </div>
+        {long && (
+          <button type="button" onClick={() => setExpanded(!expanded)} className="mt-2 py-1 text-sm font-semibold text-brand hover:underline">
+            {expanded ? 'Mostrar menos' : 'Leer completo'}
+          </button>
+        )}
+        {item.imageUrl && (
+          <img src={item.imageUrl} alt="" loading="lazy" className="mt-4 max-h-[28rem] w-full rounded-lg bg-canvas object-contain" />
+        )}
+      </div>
+      <div className="flex flex-wrap items-center border-t border-line px-2 py-1.5 sm:px-3">
+        <button
+          type="button"
+          aria-pressed={item.likedBySession}
+          aria-label={`Me gusta, ${item.likes}`}
+          onClick={() => p.onLike(item.id)}
+          className={cx(action, item.likedBySession && 'text-clay')}
+        >
+          <Heart className={cx('size-4', item.likedBySession && 'fill-current')} /> {item.likes}
+        </button>
+        <button type="button" aria-expanded={commentsOpen} onClick={() => setCommentsOpen(!commentsOpen)} className={action}>
+          <MessageSquare className="size-4" />
+          {item.comments.length === 0 ? 'Comentar' : item.comments.length === 1 ? '1 comentario' : `${item.comments.length} comentarios`}
+        </button>
+        <button type="button" onClick={() => setSharing(true)} className={cx(action, 'ml-auto')}>
+          <Share2 className="size-4" /> Compartir
+        </button>
+      </div>
+      {commentsOpen && <Comments item={item} {...p} />}
+      {sharing && <ShareModal isOpen onClose={() => setSharing(false)} item={item} type="announcement" />}
+    </article>
+  );
+}
+
+interface Props {
+  announcements: Announcement[];
+  loading: boolean;
+  failed: boolean;
+  isAdmin: boolean;
+  search: string;
+  highlightedId: string | null;
+  userName: string;
+  onSaveName: (name: string) => void;
+  onLike: (id: string) => void;
+  onComment: (id: string, text: string, name: string) => Promise<boolean>;
+  onNew: () => void;
+  onEdit: (a: Announcement) => void;
+  onDelete: (a: Announcement) => void;
+}
+
+export function AnnouncementFeed(props: Props) {
+  const { announcements, loading, failed, isAdmin, search, highlightedId, userName, onNew } = props;
+  const [category, setCategory] = useState<(typeof CATEGORIES)[number]>('Todos');
+  const [branch, setBranch] = useState<'Todas' | BranchName>('Todas');
+
+  useEffect(() => {
+    if (highlightedId && !loading) {
+      document.getElementById(`announcement-${highlightedId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [highlightedId, loading]);
+
+  const q = search.trim().toLowerCase();
+  const items = announcements
+    .filter(
+      (a) =>
+        visibleFor(a.targetBranch, branch) &&
+        (category === 'Todos' || a.category === category) &&
+        (!q || `${a.title} ${a.content} ${a.category}`.toLowerCase().includes(q))
+    )
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+
+  const today = new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+
+  return (
+    <section className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-sm text-slate-600 first-letter:uppercase">{today}</p>
+          <h1 className="text-2xl font-semibold sm:text-3xl">{userName ? `Hola, ${userName}` : 'Novedades'}</h1>
+        </div>
+        {isAdmin && (
+          <Button onClick={onNew}>
+            <Plus className="size-4" /> Nuevo comunicado
+          </Button>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <FilterChips options={CATEGORIES} value={category} onChange={setCategory} />
+        {isAdmin && <BranchFilter value={branch} onChange={setBranch} />}
+      </div>
+      {loading ? (
+        <Skeleton label="Cargando comunicados" />
+      ) : failed ? (
+        <LoadError />
+      ) : items.length === 0 ? (
+        <EmptyState
+          title={q ? `No hay comunicados con “${search.trim()}”` : 'No hay comunicados'}
+          text={q ? 'Probá con otra palabra o borrá la búsqueda.' : 'Cuando RRHH publique uno, aparece acá.'}
+        />
+      ) : (
+        items.map((a) => <AnnouncementCard key={a.id} item={a} highlighted={a.id === highlightedId} {...props} />)
+      )}
+    </section>
+  );
+}

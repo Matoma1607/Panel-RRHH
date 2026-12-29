@@ -1,33 +1,79 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
 @theme {
-  --color-brand-dark: #38484c;
-  --color-brand-mid: #5c6c6c;
-  --color-brand-light: #a6b2b1;
-  --color-brand-soft: #e2eaeb;
-  --color-brand-border: #ccd7d8;
+  --font-sans: "Figtree Variable", system-ui, sans-serif;
+
+  /* Texto chico legible: 13 px como mínimo habitual */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.55;
+
+  /* Marca */
+  --color-ink: #0f2620;
+  --color-brand: #1c3d34;
+  --color-line: #dbe2dc;
+  --color-canvas: #f1f4f1;
+  --color-gold: #7d6226;
+  --color-clay: #a84c1c;
+
+  /* Los componentes heredados usan estas escalas: se llevan a la paleta de la marca */
+  --color-teal-50: #eef4f0;
+  --color-teal-100: #dde9e2;
+  --color-teal-200: #c3d6cb;
+  --color-teal-300: #9dbcad;
+  --color-teal-400: #6f9a87;
+  --color-teal-500: #4a7a66;
+  --color-teal-600: #346150;
+  --color-teal-700: #274f42;
+  --color-teal-800: #1c3d34;
+  --color-teal-900: #14302a;
+  --color-teal-950: #0f2620;
+  --color-pink-50: #f8f3e6;
+  --color-pink-100: #f1e8cf;
+  --color-pink-200: #e3d3a6;
+  --color-pink-300: #dcc68c;
+  --color-pink-400: #c3a65a;
+  --color-pink-500: #97782f;
+  --color-pink-600: #7d6226;
+  --color-pink-700: #674f1d;
+
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.75rem;
+  --radius-3xl: 0.75rem;
 }
 
-/* Prevent horizontal overflow on mobile devices */
-html, body, #root {
-  max-width: 100vw;
-  overflow-x: hidden;
-  box-sizing: border-box;
-}
 
-*, ::before, ::after {
-  box-sizing: border-box;
-}
-
-/* Ensure images, graphics and tables do not exceed container bounds */
-img, video, canvas, svg {
-  max-width: 100%;
-}
-
-/* Custom background tinting and brand utility helpers */
 body {
-  background-color: #e2eaeb;
-  color: #38484c;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
 }
 
+button:not(:disabled) {
+  cursor: pointer;
+}
 
+:focus-visible {
+  outline: 2px solid var(--color-teal-600);
+  outline-offset: 2px;
+}
+
+/* iOS hace zoom en campos con letra menor a 16 px */
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

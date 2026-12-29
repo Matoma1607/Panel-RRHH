@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useEscape } from '../../hooks/useEscape';
 import { Announcement, CategoryType, BranchName, ALL_BRANCHES } from '../../types';
-import { X, Newspaper, Image as ImageIcon, Pin, Upload, Trash2, Link, FileImage, Building2, Globe, Lock } from 'lucide-react';
+import { X, Newspaper, Image as ImageIcon, Pin, Upload, Trash2, Building2, Globe, Lock } from 'lucide-react';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (data: Partial<Announcement> & { id?: string }) => void;
+  onSave: (data: Partial<Announcement> & { id?: string }) => Promise<boolean>;
   editingAnnouncement?: Announcement | null;
 }
 
@@ -26,6 +27,8 @@ export const AnnouncementEditorModal: React.FC<Props> = ({
   const [imageMode, setImageMode] = useState<'upload' | 'url'>('upload');
   const [author, setAuthor] = useState('Gabinete de RRHH');
   const [isDragging, setIsDragging] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -49,13 +52,16 @@ export const AnnouncementEditorModal: React.FC<Props> = ({
       setImageMode('upload');
       setAuthor('Gabinete de RRHH');
     }
+    setSaving(false);
+    setSaveError('');
   }, [editingAnnouncement, isOpen]);
 
+  useEscape(isOpen, onClose);
   if (!isOpen) return null;
 
   const processImageFile = (file: File) => {
     if (!file.type.startsWith('image/')) {
-      alert('Por favor selecciona un formato de imagen válido (PNG, JPG, WEBP).');
+      setSaveError('Ese archivo no es una imagen. Subí un JPG, PNG o WEBP.');
       return;
     }
 
@@ -111,9 +117,14 @@ export const AnnouncementEditorModal: React.FC<Props> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    onSave({
+    if (imageUrl.length > 900_000) {
+      setSaveError('La imagen es muy pesada. Probá con una más chica.');
+      return;
+    }
+    setSaving(true);
+    const saved = await onSave({
       id: editingAnnouncement?.id,
       title: title.trim(),
       content: content.trim(),
@@ -123,7 +134,8 @@ export const AnnouncementEditorModal: React.FC<Props> = ({
       imageUrl: imageUrl.trim() || undefined,
       author: author.trim() || 'Gabinete de RRHH',
     });
-    onClose();
+    setSaving(false);
+    if (saved) onClose();
   };
 
   return (
@@ -131,15 +143,15 @@ export const AnnouncementEditorModal: React.FC<Props> = ({
       <div className="bg-white w-full max-w-xl rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 p-4 sm:p-6 relative max-h-[92dvh] sm:max-h-[90vh] overflow-y-auto">
         <button
           onClick={onClose}
-          className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 text-slate-400 hover:text-slate-600 p-1.5 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+          className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 text-slate-500 hover:text-slate-600 p-1.5 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
           aria-label="Cerrar modal"
         >
           <X className="w-5 h-5" />
         </button>
 
         <h3 className="font-bold text-slate-900 text-base sm:text-lg mb-3 sm:mb-4 flex items-center gap-2 pr-8">
-          <Newspaper className="w-5 h-5 text-[#38484c] shrink-0" />
-          <span>{editingAnnouncement ? 'Editar Comunicado' : 'Nuevo Comunicado de RRHH'}</span>
+          <Newspaper className="w-5 h-5 text-brand shrink-0" />
+          <span>{editingAnnouncement ? 'Editar comunicado' : 'Nuevo comunicado'}</span>
         </h3>
 
         <form onSubmit={handleSubmit} className="space-y-3.5 sm:space-y-4 text-xs">
@@ -148,15 +160,15 @@ export const AnnouncementEditorModal: React.FC<Props> = ({
             <label className="block font-bold text-slate-800 flex flex-wrap items-center justify-between gap-1.5">
               <span className="flex items-center gap-1.5">
                 <Building2 className="w-4 h-4 text-teal-700 shrink-0" />
-                <span>Sucursal de Destino (Visibilidad)</span>
+                <span>¿Quién lo ve?</span>
               </span>
               {targetBranch === 'Todas' ? (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 flex items-center gap-1">
+                <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 flex items-center gap-1">
                   <Globe className="w-3 h-3" />
-                  <span>Público General</span>
+                  <span>Todo el personal</span>
                 </span>
               ) : (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
+                <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
                   <Lock className="w-3 h-3 text-amber-700" />
                   <span>Exclusivo {targetBranch}</span>
                 </span>
@@ -168,24 +180,24 @@ export const AnnouncementEditorModal: React.FC<Props> = ({
               onChange={(e) => setTargetBranch(e.target.value as any)}
               className="w-full px-3 py-2.5 sm:py-2 bg-white border border-slate-300 rounded-xl text-slate-900 text-sm sm:text-xs font-semibold focus:outline-none focus:border-teal-700"
             >
-              <option value="Todas">🌐 Todas las sucursales (Visible para todo el personal)</option>
+              <option value="Todas">Todas las sucursales</option>
               {ALL_BRANCHES.map((b) => (
                 <option key={b} value={b}>
-                  📍 {b} (Solo visible para colaboradores de {b})
+                  Solo {b}
                 </option>
               ))}
             </select>
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">Título del Anuncio</label>
+            <label className="block font-semibold text-slate-700 mb-1">Título</label>
             <input
               type="text"
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ej: ¡Novedad en sucursal y beneficios para el equipo!"
-              className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:border-[#38484c]"
+              placeholder="Ej.: Horario especial del feriado"
+              className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:border-brand"
             />
           </div>
 
@@ -195,7 +207,7 @@ export const AnnouncementEditorModal: React.FC<Props> = ({
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as CategoryType)}
-                className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-[#38484c]"
+                className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-brand"
               >
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -206,27 +218,27 @@ export const AnnouncementEditorModal: React.FC<Props> = ({
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Emisor / Firma</label>
+              <label className="block font-semibold text-slate-700 mb-1">Firma</label>
               <input
                 type="text"
                 required
                 value={author}
                 onChange={(e) => setAuthor(e.target.value)}
                 placeholder="Ej: Gabinete de RRHH"
-                className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-[#38484c]"
+                className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-brand"
               />
             </div>
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">Contenido del Comunicado</label>
+            <label className="block font-semibold text-slate-700 mb-1">Contenido</label>
             <textarea
               required
-              rows={4}
+              rows={7}
               value={content}
               onChange={(e) => setContent(e.target.value)}
-              placeholder="Escribe el texto completo de la noticia..."
-              className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-[#38484c] leading-relaxed resize-y"
+              placeholder="Escribí el comunicado. Las líneas que empiezan con guion se ven como lista."
+              className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-brand leading-relaxed resize-y"
             />
           </div>
 
@@ -235,10 +247,10 @@ export const AnnouncementEditorModal: React.FC<Props> = ({
             <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1">
               <label className="font-semibold text-slate-700 flex items-center gap-1.5">
                 <ImageIcon className="w-3.5 h-3.5 text-slate-500" />
-                <span>Imagen Ilustrativa (opcional)</span>
+                <span>Imagen (opcional)</span>
               </label>
 
-              <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-[11px]">
+              <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-xs">
                 <button
                   type="button"
                   onClick={() => setImageMode('upload')}
@@ -310,17 +322,17 @@ export const AnnouncementEditorModal: React.FC<Props> = ({
                     onClick={() => fileInputRef.current?.click()}
                     className={`border-2 border-dashed rounded-2xl p-4 sm:p-5 text-center cursor-pointer transition-all ${
                       isDragging
-                        ? 'border-[#38484c] bg-teal-50/50'
+                        ? 'border-brand bg-teal-50/50'
                         : 'border-slate-300 hover:border-slate-400 bg-slate-50/50 hover:bg-slate-50'
                     }`}
                   >
-                    <div className="w-10 h-10 mx-auto mb-2 rounded-2xl bg-teal-50 text-[#38484c] flex items-center justify-center">
+                    <div className="w-10 h-10 mx-auto mb-2 rounded-2xl bg-teal-50 text-brand flex items-center justify-center">
                       <Upload className="w-5 h-5" />
                     </div>
                     <p className="font-semibold text-slate-800 text-xs">
-                      Toca para buscar una foto o arrastrala aquí
+                      Arrastrá una foto o elegila desde el equipo
                     </p>
-                    <p className="text-[11px] text-slate-400 mt-1">
+                    <p className="text-xs text-slate-500 mt-1">
                       PNG, JPG, JPEG, WEBP o GIF
                     </p>
                   </div>
@@ -333,7 +345,7 @@ export const AnnouncementEditorModal: React.FC<Props> = ({
                   value={imageUrl}
                   onChange={(e) => setImageUrl(e.target.value)}
                   placeholder="https://images.unsplash.com/..."
-                  className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-[#38484c]"
+                  className="w-full px-3 py-2.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm sm:text-xs focus:outline-none focus:border-brand"
                 />
                 {imageUrl && (
                   <div className="mt-2 relative rounded-xl overflow-hidden border border-slate-200 h-28 sm:h-32 bg-slate-100">
@@ -355,13 +367,19 @@ export const AnnouncementEditorModal: React.FC<Props> = ({
               id="pinned"
               checked={pinned}
               onChange={(e) => setPinned(e.target.checked)}
-              className="rounded text-[#38484c] focus:ring-[#38484c] w-4 h-4 cursor-pointer"
+              className="rounded text-brand focus:ring-brand w-4 h-4 cursor-pointer"
             />
             <label htmlFor="pinned" className="font-semibold text-slate-800 text-xs flex items-center gap-1 cursor-pointer">
-              <Pin className="w-3.5 h-3.5 text-[#38484c]" />
-              <span>Fijar arriba en la cartelera digital</span>
+              <Pin className="w-3.5 h-3.5 text-brand" />
+              <span>Fijar arriba de todo</span>
             </label>
           </div>
+
+          {saveError && (
+            <p role="alert" className="text-sm font-medium text-red-700">
+              {saveError}
+            </p>
+          )}
 
           <div className="pt-4 border-t border-slate-100 flex flex-col-reverse sm:flex-row justify-end gap-2">
             <button
@@ -373,10 +391,11 @@ export const AnnouncementEditorModal: React.FC<Props> = ({
             </button>
             <button
               type="submit"
-              className="w-full sm:w-auto px-5 py-2.5 sm:py-2 bg-[#38484c] text-white font-semibold text-xs sm:text-xs rounded-xl hover:bg-[#2c393c] shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+              disabled={saving}
+              className="w-full sm:w-auto px-5 py-2.5 sm:py-2 bg-brand text-white font-semibold text-xs sm:text-xs rounded-xl hover:bg-ink shadow-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
             >
               <Newspaper className="w-3.5 h-3.5" />
-              <span>{editingAnnouncement ? 'Guardar Cambios' : 'Publicar Ahora'}</span>
+              <span>{saving ? 'Guardando…' : editingAnnouncement ? 'Guardar cambios' : 'Publicar'}</span>
             </button>
           </div>
         </form>

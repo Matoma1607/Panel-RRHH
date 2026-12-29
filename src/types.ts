@@ -99,16 +99,6 @@ export type OpticsArea =
   | 'Generado'
   | 'Armazones';
 
-export interface AreaTokenInfo {
-  id: string;
-  areaName: OpticsArea;
-  token: string;
-  description: string;
-  color: string;
-  badgeClass: string;
-  iconName: string;
-}
-
 export type CategoryType = 'General' | 'Eventos' | 'Políticas' | 'Urgente';
 
 export interface AnnouncementComment {
@@ -127,7 +117,9 @@ export interface Announcement {
   pinned: boolean;
   imageUrl?: string;
   likes: number;
+  /** Se calcula en cada dispositivo; no se guarda en la base. */
   likedBySession?: boolean;
+  createdAt?: number;
   comments: AnnouncementComment[];
   author: string;
   targetArea?: 'Todas' | OpticsArea;
@@ -135,6 +127,12 @@ export interface Announcement {
 }
 
 export type DocumentCategory = 'Reglamentos' | 'Políticas' | 'Formularios' | 'Guías' | 'General' | 'Beneficios' | 'Recibos';
+
+/** Archivo guardado en partes dentro de documents/{id}/parts. */
+export interface FileParts {
+  version: string;
+  count: number;
+}
 
 export interface DocumentItem {
   id: string;
@@ -148,7 +146,9 @@ export interface DocumentItem {
   downloadCount: number;
   fileUrl?: string;
   fileName?: string;
-  fileData?: string; // Base64 data URL for uploaded files
+  fileData?: string; // Solo en documentos subidos con la versión anterior
+  fileParts?: FileParts;
+  createdAt?: number;
   targetBranch?: 'Todas' | BranchName;
 }
 
@@ -181,6 +181,8 @@ export interface AppNotification {
   message: string;
   type: 'announcement' | 'document' | 'celebration' | 'system';
   date: string;
+  createdAt?: number;
+  /** Se calcula en cada dispositivo; no se guarda en la base. */
   read: boolean;
   linkTab?: 'feed' | 'documents' | 'celebrations';
   targetBranch?: 'Todas' | BranchName;
@@ -197,13 +199,14 @@ export interface CompanyInfo {
   portalUrl: string;
 }
 
-export interface PushSubscriptionRecord {
-  id: string;
-  token?: string;
-  branch: BranchName | 'Todas';
-  userName?: string;
-  userAgent?: string;
-  subscribedAt: string;
-  lastActive: string;
-  enabled: boolean;
-}
+export const DEFAULT_COMPANY: CompanyInfo = {
+  name: 'SOLMAR',
+  slogan: 'Portal de Recursos Humanos y Comunicación Interna',
+  welcomeMessage: '',
+  primaryColor: '#1c3d34',
+  contactHrEmail: 'cbitar@solmar.com.ar',
+  contactHrPhone: '',
+  portalUrl: '',
+};
+
+export const hasFile = (d: DocumentItem) => Boolean(d.fileParts || d.fileData || d.fileUrl);
